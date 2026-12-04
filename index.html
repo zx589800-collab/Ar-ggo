@@ -1294,137 +1294,146 @@
       } else {
         // 絕對磁力計只拿來校準一次偏移或當作沒陀螺儀時的來源，避免室內磁場卡住陀螺儀
         if (compassEngine.lastRelHeading !== null) {
-          if (!compassEngine.hasAbsAnchor) {
-            compassEngine.absOffset = normalizeAngleDiff(norm, compassEngine.lastRelHeading);
-            compassEngine.hasAbsAnchor = true;
-          }
-          return;
-        }
-        myState.targetHeading = norm;
-      }
+    // ==================== 4 層無互鎖 3D 羅盤引擎（deviceorientation 優先） ====================
+    const compassEngine = {
+      source: "WAIT",
+      eventCount: 0,
+      lastAbsOrientTs: 0,
+      lastRelOrientTs: 0,
+      lastMotionTs: 0,
+      lastGenericTs: 0,
+      genericSensor: null,
+      listenersBound: false,
+      fallbackTimer: null
+    };
 
+    function headingFromQuaternion(q) {
+      if (!q || q.length < 4) return null;
+      const [x, y, z, w] = q;
+      const eastZ = -2 * (x * z + w * y);
+      const northZ = -2 * (y * z - w * x);
+      const upZ = -(1 - 2 * (x * x + y * y));
+      myState.pitch = Math.acos(Math.max(-1, Math.min(1, -upZ))) * (180 / Math.PI);
+
+      if (Math.hypot(eastZ, northZ) > 0.22) {
+        return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
+      }
+      const eastY = 2 * (x * y - w * z);
+      const northY = 1 - 2 * (x * x + z * z);
+      return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
+    }
+
+    function computeTiltCompensatedHeading(alpha, beta, gamma) {
+      if (alpha === null || Number.isNaN(alpha)) return null;
+      const b = beta !== null && !Number.isNaN(beta) ? beta : 75;
+      const g = gamma !== null && !Number.isNaN(gamma) ? gamma : 0;
+      const degToRad = Math.PI / 180;
+      const _x = b * degToRad;
+      const _y = g * degToRad;
+      const _z = alpha * degToRad;
+
+      const cX = Math.cos(_x), sX = Math.sin(_x);
+      const cY = Math.cos(_y), sY = Math.sin(_y);
+      const cZ = Math.cos(_z), sZ = Math.sin(_z);
+
+      const eastZ = -cZ * sY - sZ * sX * cY;
+      const northZ = -sZ * sY + cZ * sX * cY;
+      if (Math.hypot(eastZ, northZ) > 0.22) {
+        return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
+      }
+      const eastY = -sZ * cX;
+      const northY = cZ * cX;
+      return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
+    }
+
+    function applyCompassHeading(deg, sourceTag) {
+      if (deg === null || Number.isNaN(deg)) return;
+      myState.targetHeading = ((deg % 360) + 360) % 360;
       compassEngine.eventCount++;
-      compassEngine.lastActiveTs = Date.now();
       compassEngine.source = sourceTag;
       myState.compassActive = true;
     }
 
     function stopGenericSensors() {
-      [compassEngine.relSensor, compassEngine.absSensor, compassEngine.gyroSensor].forEach(s => {
-        if (s) {
-          try { s.stop(); } catch (e) {}
-        }
-      });
-      compassEngine.relSensor = null;
-      compassEngine.absSensor = null;
-      compassEngine.gyroSensor = null;
-    }
-
-    function startGenericOrientationSensors() {
-      stopGenericSensors();
-
-      // 優先使用 RelativeOrientationSensor（純陀螺儀+加速計，完全不受室內健身房金屬磁場干擾）
-      try {
-        if (typeof window.RelativeOrientationSensor === "function") {
-          const rel = new window.RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
-          rel.addEventListener("reading", () => {
-            const h = headingFromQuaternion(rel.quaternion);
-            if (h !== null) {
-              compassEngine.lastRelSensorTs = Date.now();
-              updateCompassHeading(h, "REL-Q", true);
-            }
-          });
-          rel.addEventListener("error", err => {
-            compassEngine.source = `ERR:${err.error?.name || "REL"}`;
-          });
-          rel.start();
-          compassEngine.relSensor = rel;
-        }
-      } catch (e) {}
-
-      // 僅用於初次校準真北方向的 AbsoluteOrientationSensor
-      try {
-        if (typeof window.AbsoluteOrientationSensor === "function") {
-          const abs = new window.AbsoluteOrientationSensor({ frequency: 15, referenceFrame: "device" });
-          abs.addEventListener("reading", () => {
-            const h = headingFromQuaternion(abs.quaternion);
-            if (h !== null) {
-              compassEngine.lastAbsSensorTs = Date.now();
-              updateCompassHeading(h, "ABS-Q", false);
-            }
-          });
-          abs.addEventListener("error", () => {});
-          abs.start();
-          compassEngine.absSensor = abs;
-        }
-      } catch (e) {}
-
-      // W3C 原生 Gyroscope（直接讀取角速度 rad/s，防四元數凍結）
-      try {
-        if (typeof window.Gyroscope === "function") {
-          const gyro = new window.Gyroscope({ frequency: 60 });
-          let prevTs = 0;
-          gyro.addEventListener("reading", () => {
-            const now = Date.now();
-            if (now - compassEngine.lastRelSensorTs < 600) {
-              prevTs = now;
-              return;
-            }
-            const dt = prevTs ? Math.min(0.1, (now - prevTs) / 1000) : 0.016;
-            prevTs = now;
-            // 手機直立時繞 Y 軸旋轉 (gyro.y, rad/s)，平放時繞 Z 軸 (gyro.z)
-            const radPerSec = myState.pitch > 45 ? -(gyro.y || 0) : -(gyro.z || 0);
-            const degDelta = (radPerSec * 180) / Math.PI * dt;
-            if (Math.abs(degDelta) > 0.01 && Math.abs(degDelta) < 20) {
-              compassEngine.lastGyroSensorTs = now;
-              myState.targetHeading = (myState.targetHeading + degDelta + 360) % 360;
-              compassEngine.eventCount++;
-              compassEngine.lastActiveTs = now;
-              compassEngine.source = "GYRO-API";
-              myState.compassActive = true;
-            }
-          });
-          gyro.addEventListener("error", () => {});
-          gyro.start();
-          compassEngine.gyroSensor = gyro;
-        }
-      } catch (e) {}
-    }
-
-    function handleOrientationEvent(e, isAbsolute) {
-      const now = Date.now();
-      if (now - compassEngine.lastRelSensorTs < 600 || now - compassEngine.lastGyroSensorTs < 600) {
-        return;
+      if (compassEngine.fallbackTimer) {
+        clearTimeout(compassEngine.fallbackTimer);
+        compassEngine.fallbackTimer = null;
       }
+      if (compassEngine.genericSensor) {
+        try { compassEngine.genericSensor.stop(); } catch (e) {}
+        compassEngine.genericSensor = null;
+      }
+    }
 
+    // 僅在標準 deviceorientation 完全沒有訊號時才啟動單一 Generic Sensor 備援，避免多感測器衝突
+    function startFallbackGenericSensor() {
+      if (compassEngine.genericSensor) return;
+      const SensorClass =
+        typeof window.AbsoluteOrientationSensor === "function"
+          ? window.AbsoluteOrientationSensor
+          : typeof window.RelativeOrientationSensor === "function"
+          ? window.RelativeOrientationSensor
+          : null;
+      if (!SensorClass) return;
+
+      const tag = SensorClass === window.AbsoluteOrientationSensor ? "ABS-Q" : "REL-Q";
+      try {
+        const sensor = new SensorClass({ frequency: 30, referenceFrame: "device" });
+        sensor.addEventListener("reading", () => {
+          const now = Date.now();
+          if (now - compassEngine.lastAbsOrientTs < 600 || now - compassEngine.lastRelOrientTs < 600) {
+            return;
+          }
+          const h = headingFromQuaternion(sensor.quaternion);
+          if (h !== null) {
+            compassEngine.lastGenericTs = now;
+            applyCompassHeading(h, tag);
+          }
+        });
+        sensor.addEventListener("error", () => {});
+        sensor.start();
+        compassEngine.genericSensor = sensor;
+      } catch (e) {}
+    }
+
+    function handleOrientationEvent(e, isAbsoluteEvent) {
+      const now = Date.now();
       if (typeof e.beta === "number" && !Number.isNaN(e.beta)) {
         myState.pitch = e.beta;
       }
 
+      // iOS Safari 原生真北羅盤
       if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
-        compassEngine.lastOrientTs = now;
-        myState.targetHeading = ((e.webkitCompassHeading % 360) + 360) % 360;
-        compassEngine.eventCount++;
-        compassEngine.lastActiveTs = now;
-        compassEngine.source = "iOS";
-        myState.compassActive = true;
+        compassEngine.lastAbsOrientTs = now;
+        applyCompassHeading(e.webkitCompassHeading, "iOS");
         return;
       }
 
       if (e.alpha === null || Number.isNaN(e.alpha)) return;
+
+      // 若 deviceorientationabsolute 正在穩定回傳，略過一般 deviceorientation 避免兩個事件互相拉扯
+      if (!isAbsoluteEvent && now - compassEngine.lastAbsOrientTs < 500) {
+        return;
+      }
+
       const heading = computeTiltCompensatedHeading(e.alpha, e.beta ?? 75, e.gamma ?? 0);
       if (heading === null) return;
 
-      compassEngine.lastOrientTs = now;
-      updateCompassHeading(heading, isAbsolute ? "ABS-E" : "ORIENT", !isAbsolute);
+      if (isAbsoluteEvent) {
+        compassEngine.lastAbsOrientTs = now;
+        applyCompassHeading(heading, "ABS-E");
+      } else {
+        compassEngine.lastRelOrientTs = now;
+        applyCompassHeading(heading, "ORI-E");
+      }
     }
 
     function handleDeviceMotion(e) {
       const now = Date.now();
       if (
-        now - compassEngine.lastRelSensorTs < 700 ||
-        now - compassEngine.lastGyroSensorTs < 700 ||
-        now - compassEngine.lastOrientTs < 700
+        now - compassEngine.lastAbsOrientTs < 700 ||
+        now - compassEngine.lastRelOrientTs < 700 ||
+        now - compassEngine.lastGenericTs < 700
       ) {
         compassEngine.lastMotionTs = now;
         return;
@@ -1437,11 +1446,7 @@
 
       const yawRate = myState.pitch > 45 ? -(r.gamma || 0) : -(r.alpha || 0);
       if (Math.abs(yawRate) > 0.5 && Math.abs(yawRate) < 420) {
-        myState.targetHeading = (myState.targetHeading + yawRate * dt + 360) % 360;
-        compassEngine.eventCount++;
-        compassEngine.lastActiveTs = now;
-        compassEngine.source = "MOTION";
-        myState.compassActive = true;
+        applyCompassHeading(myState.targetHeading + yawRate * dt, "MOTION");
       }
     }
 
@@ -1464,28 +1469,24 @@
           try { await DeviceMotionEvent.requestPermission(); } catch (e) {}
         }
 
-        startGenericOrientationSensors();
+        stopGenericSensors();
 
         if (!compassEngine.listenersBound) {
-          window.addEventListener("deviceorientation", e => handleOrientationEvent(e, false), true);
           window.addEventListener("deviceorientationabsolute", e => handleOrientationEvent(e, true), true);
+          window.addEventListener("deviceorientation", e => handleOrientationEvent(e, false), true);
           window.addEventListener("devicemotion", handleDeviceMotion, true);
           compassEngine.listenersBound = true;
         }
 
-        // 1.5 秒看門狗：若感測器數值停止跳動，自動重新喚醒
-        if (!compassEngine.watchdogStarted) {
-          compassEngine.watchdogStarted = true;
-          setInterval(() => {
-            if (!myState.inGame) return;
-            if (compassEngine.eventCount === compassEngine.lastCheckedCount) {
-              startGenericOrientationSensors();
-            }
-            compassEngine.lastCheckedCount = compassEngine.eventCount;
-          }, 1500);
-        }
+        // 若 1.2 秒後標準事件仍未回傳，才啟動 Generic Sensor 備援
+        compassEngine.fallbackTimer = setTimeout(() => {
+          const now = Date.now();
+          if (now - compassEngine.lastAbsOrientTs > 1000 && now - compassEngine.lastRelOrientTs > 1000) {
+            startFallbackGenericSensor();
+          }
+        }, 1200);
 
-        sensorCompassStatus.textContent = "已啟動 5 層自我修復感測器";
+        sensorCompassStatus.textContent = "已啟動 3D 羅盤（標準事件優先）";
         return true;
       } catch (err) {
         sensorCompassStatus.textContent = "此裝置不支援陀螺儀";
@@ -1493,7 +1494,7 @@
       }
     }
 
-    // 單指左右滑動手動轉向備援（方便在瀏覽器限制感測器時仍可旋轉測試）
+    // 單指左右滑動手動轉向備援
     function bindTouchCompassDrag() {
       let dragging = false;
       let lastX = 0;
@@ -1510,7 +1511,6 @@
         if (Math.abs(dx) < 1) return;
         lastX = e.clientX;
         myState.targetHeading = (myState.targetHeading - dx * 0.35 + 360) % 360;
-        compassEngine.absOffset = (compassEngine.absOffset - dx * 0.35 + 360) % 360;
         compassEngine.source = "TOUCH";
       });
 
