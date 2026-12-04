@@ -1269,52 +1269,198 @@
       );
     }
 
-    // ==================== 3D 傾角補償羅盤與雙監聽修復 ====================
+    // ==================== 4 層自動切換 3D 羅盤引擎（修復 Android 凍結） ====================
+    const compassEngine = {
+      source: "NONE",
+      lastAbsSensorTs: 0,
+      lastRelSensorTs: 0,
+      lastAbsEventTs: 0,
+      lastRelEventTs: 0,
+      lastMotionTs: 0,
+      absAnchorOffset: 0,
+      hasAbsReference: false,
+      lastRawRelHeading: null,
+      absSensor: null,
+      relSensor: null,
+      listenersBound: false
+    };
+
+    // 由 W3C 四元數 [x, y, z, w] 計算後置鏡頭朝向（完全無萬向節死鎖）
+    function headingFromQuaternion(q) {
+      if (!q || q.length < 4) return null;
+      const [x, y, z, w] = q;
+      // 後置相機 (-Z) 轉至地球 ENU 座標
+      const eastZ = -2 * (x * z + w * y);
+      const northZ = -2 * (y * z - w * x);
+      const upZ = -(1 - 2 * (x * x + y * y));
+
+      // 更新手機仰角 (平放約 0°，直立約 90°)
+      myState.pitch = Math.acos(Math.max(-1, Math.min(1, -upZ))) * (180 / Math.PI);
+
+      if (Math.hypot(eastZ, northZ) > 0.25) {
+        return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
+      }
+      // 手機近乎平放時改用螢幕頂端 (+Y) 向量
+      const eastY = 2 * (x * y - w * z);
+      const northY = 1 - 2 * (x * x + z * z);
+      return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
+    }
+
+    // 由 DeviceOrientation 歐拉角計算 3D 傾角補償朝向（相容直立與平放）
     function computeTiltCompensatedHeading(alpha, beta, gamma) {
-      if (alpha === null || beta === null || gamma === null) return null;
+      if (alpha === null || Number.isNaN(alpha)) return null;
+      const b = beta !== null && !Number.isNaN(beta) ? beta : 75;
+      const g = gamma !== null && !Number.isNaN(gamma) ? gamma : 0;
       const degToRad = Math.PI / 180;
-      const _x = beta * degToRad;
-      const _y = gamma * degToRad;
+      const _x = b * degToRad;
+      const _y = g * degToRad;
       const _z = alpha * degToRad;
 
       const cX = Math.cos(_x), sX = Math.sin(_x);
       const cY = Math.cos(_y), sY = Math.sin(_y);
       const cZ = Math.cos(_z), sZ = Math.sin(_z);
 
-      // 螢幕背面（後置相機朝向）在世界座標中的水平分量
-      const Vx = -cZ * sY - sZ * sX * cY;
-      const Vy = -sZ * sY + cZ * sX * cY;
-
-      let heading = Math.atan2(Vx, Vy) * (180 / Math.PI);
-      if (heading < 0) heading += 360;
-      return heading;
+      const eastZ = -cZ * sY - sZ * sX * cY;
+      const northZ = -sZ * sY + cZ * sX * cY;
+      if (Math.hypot(eastZ, northZ) > 0.25) {
+        return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
+      }
+      const eastY = -sZ * cX;
+      const northY = cZ * cX;
+      return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
     }
 
-    let gotAbsoluteEvent = false;
-    function handleOrientationEvent(e, isAbsolute) {
-      if (isAbsolute) gotAbsoluteEvent = true;
-      if (!isAbsolute && gotAbsoluteEvent) return;
+    function applyCompassHeading(deg, sourceTag, isAbsoluteSource) {
+      if (deg === null || Number.isNaN(deg)) return;
+      const norm = ((deg % 360) + 360) % 360;
 
-      let heading = null;
-      if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
-        heading = e.webkitCompassHeading;
-      } else if (e.alpha !== null) {
-        const compensated = computeTiltCompensatedHeading(e.alpha, e.beta ?? 75, e.gamma ?? 0);
-        heading = compensated !== null ? compensated : (360 - e.alpha) % 360;
+      if (isAbsoluteSource) {
+        if (compassEngine.lastRawRelHeading !== null) {
+          compassEngine.absAnchorOffset = normalizeAngleDiff(norm, compassEngine.lastRawRelHeading);
+        }
+        compassEngine.hasAbsReference = true;
+        myState.targetHeading = norm;
+      } else {
+        compassEngine.lastRawRelHeading = norm;
+        myState.targetHeading = (norm + compassEngine.absAnchorOffset + 360) % 360;
+      }
+
+      myState.compassActive = true;
+      compassEngine.source = sourceTag;
+      sensorCompassStatus.textContent = `運作中 [${sourceTag}] (${Math.round(myState.targetHeading)}°)`;
+    }
+
+    // Tier 1 & Tier 2：Android Chrome 原生 60Hz 四元數感測器
+    function startGenericOrientationSensors() {
+      try {
+        if (typeof window.AbsoluteOrientationSensor === "function") {
+          if (compassEngine.absSensor) {
+            try { compassEngine.absSensor.stop(); } catch (e) {}
+          }
+          const sensor = new window.AbsoluteOrientationSensor({ frequency: 60, referenceFrame: "device" });
+          sensor.addEventListener("reading", () => {
+            const h = headingFromQuaternion(sensor.quaternion);
+            if (h !== null) {
+              compassEngine.lastAbsSensorTs = Date.now();
+              applyCompassHeading(h, "ABS-Q", true);
+            }
+          });
+          sensor.addEventListener("error", () => {});
+          sensor.start();
+          compassEngine.absSensor = sensor;
+        }
+      } catch (e) {}
+
+      try {
+        if (typeof window.RelativeOrientationSensor === "function") {
+          if (compassEngine.relSensor) {
+            try { compassEngine.relSensor.stop(); } catch (e) {}
+          }
+          const sensor = new window.RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
+          sensor.addEventListener("reading", () => {
+            const now = Date.now();
+            // 若絕對四元數剛更新過，僅記錄偏移參考，不搶控制權
+            const h = headingFromQuaternion(sensor.quaternion);
+            if (h === null) return;
+            compassEngine.lastRelSensorTs = now;
+            if (now - compassEngine.lastAbsSensorTs > 700) {
+              applyCompassHeading(h, "REL-Q", false);
+            } else {
+              compassEngine.lastRawRelHeading = h;
+            }
+          });
+          sensor.addEventListener("error", () => {});
+          sensor.start();
+          compassEngine.relSensor = sensor;
+        }
+      } catch (e) {}
+    }
+
+    // Tier 3：deviceorientationabsolute + deviceorientation（逾時自動切換，永不鎖死）
+    function handleOrientationEvent(e, isAbsolute) {
+      const now = Date.now();
+      // 若 Tier 1 或 Tier 2 原生四元數正在運作，則不重複覆蓋
+      if (now - compassEngine.lastAbsSensorTs < 700 || now - compassEngine.lastRelSensorTs < 700) {
+        return;
       }
 
       if (typeof e.beta === "number" && !Number.isNaN(e.beta)) {
         myState.pitch = e.beta;
       }
 
-      if (heading !== null && !Number.isNaN(heading)) {
-        myState.targetHeading = (heading + 360) % 360;
-        myState.compassActive = true;
-        sensorCompassStatus.textContent = `運作中 (${Math.round(myState.targetHeading)}°)`;
+      // iOS Safari 原生真北羅盤
+      if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
+        compassEngine.lastAbsEventTs = now;
+        applyCompassHeading(e.webkitCompassHeading, "iOS", true);
+        return;
+      }
+
+      if (e.alpha === null || Number.isNaN(e.alpha)) return;
+      const heading = computeTiltCompensatedHeading(e.alpha, e.beta ?? 75, e.gamma ?? 0);
+      if (heading === null) return;
+
+      if (isAbsolute) {
+        compassEngine.lastAbsEventTs = now;
+        applyCompassHeading(heading, "ABS-E", true);
+      } else {
+        compassEngine.lastRelEventTs = now;
+        // 若絕對事件超過 700ms 沒更新（Android 室內常見凍結），立刻由相對陀螺儀無縫接手
+        if (now - compassEngine.lastAbsEventTs > 700) {
+          applyCompassHeading(heading, "GYRO", false);
+        } else {
+          compassEngine.lastRawRelHeading = heading;
+        }
       }
     }
 
-    let compassBound = false;
+    // Tier 4：終極備援（devicemotion 角速度積分，防止部分機型凍結所有方向事件）
+    function handleDeviceMotion(e) {
+      const now = Date.now();
+      if (
+        now - compassEngine.lastAbsSensorTs < 800 ||
+        now - compassEngine.lastRelSensorTs < 800 ||
+        now - compassEngine.lastAbsEventTs < 800 ||
+        now - compassEngine.lastRelEventTs < 800
+      ) {
+        compassEngine.lastMotionTs = now;
+        return;
+      }
+
+      const r = e.rotationRate;
+      if (!r) return;
+      const dt = compassEngine.lastMotionTs ? Math.min(0.1, (now - compassEngine.lastMotionTs) / 1000) : 0.016;
+      compassEngine.lastMotionTs = now;
+
+      // 直立持機時繞機身 Y 軸旋轉 (gamma)，平放時繞 Z 軸旋轉 (alpha)
+      const yawRate = myState.pitch > 45 ? -(r.gamma || 0) : -(r.alpha || 0);
+      if (Math.abs(yawRate) > 0.6 && Math.abs(yawRate) < 420) {
+        myState.targetHeading = (myState.targetHeading + yawRate * dt + 360) % 360;
+        myState.compassActive = true;
+        compassEngine.source = "MOTION";
+        sensorCompassStatus.textContent = `運作中 [MOTION] (${Math.round(myState.targetHeading)}°)`;
+      }
+    }
+
     async function requestCompassPermission() {
       try {
         if (
@@ -1327,12 +1473,22 @@
             return false;
           }
         }
-        if (!compassBound) {
+        if (
+          typeof DeviceMotionEvent !== "undefined" &&
+          typeof DeviceMotionEvent.requestPermission === "function"
+        ) {
+          try { await DeviceMotionEvent.requestPermission(); } catch (e) {}
+        }
+
+        startGenericOrientationSensors();
+
+        if (!compassEngine.listenersBound) {
           window.addEventListener("deviceorientationabsolute", e => handleOrientationEvent(e, true), true);
           window.addEventListener("deviceorientation", e => handleOrientationEvent(e, false), true);
-          compassBound = true;
+          window.addEventListener("devicemotion", handleDeviceMotion, true);
+          compassEngine.listenersBound = true;
         }
-        sensorCompassStatus.textContent = "已啟用（轉動手機校準）";
+        sensorCompassStatus.textContent = "已啟用（4 層感測器就緒）";
         return true;
       } catch (err) {
         sensorCompassStatus.textContent = "此裝置不支援陀螺儀";
