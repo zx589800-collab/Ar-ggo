@@ -170,7 +170,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v2.7 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v2.8 · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -434,15 +434,27 @@
         </button>
       </div>
 
-      <!-- 開火按鈕 -->
-      <button id="fireBtn" type="button"
-        class="w-[78px] h-[78px] rounded-full bg-gradient-to-br from-red-500 to-orange-600 border-4 border-red-300/70 shadow-[0_0_25px_rgba(239,68,68,0.65)] flex flex-col items-center justify-center active:scale-90 transition">
-        <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-          <circle cx="12" cy="12" r="8"/>
-          <circle cx="12" cy="12" r="2" fill="currentColor"/>
-        </svg>
-        <span class="text-xs font-black text-white tracking-wider">開火</span>
-      </button>
+      <!-- 彈藥換彈按鈕 + 開火按鈕 -->
+      <div class="flex flex-col items-center gap-1.5">
+        <button id="reloadBtn" type="button"
+          class="relative overflow-hidden hud-glass rounded-xl px-2.5 py-1.5 min-w-[82px] border-amber-400/45 flex items-center justify-center gap-1 active:scale-95 transition">
+          <div id="reloadProgressBar" class="absolute inset-y-0 left-0 bg-amber-400/35 pointer-events-none" style="width: 0%;"></div>
+          <span class="relative z-10 text-xs">🔄</span>
+          <div class="relative z-10 leading-tight text-left">
+            <div id="reloadBtnLabel" class="text-[10px] font-bold text-amber-200">換彈</div>
+            <div id="ammoCountText" class="text-[11px] font-hud font-black text-white">15/15</div>
+          </div>
+        </button>
+
+        <button id="fireBtn" type="button"
+          class="w-[78px] h-[78px] rounded-full bg-gradient-to-br from-red-500 to-orange-600 border-4 border-red-300/70 shadow-[0_0_25px_rgba(239,68,68,0.65)] flex flex-col items-center justify-center active:scale-90 transition">
+          <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <circle cx="12" cy="12" r="8"/>
+            <circle cx="12" cy="12" r="2" fill="currentColor"/>
+          </svg>
+          <span id="fireBtnLabel" class="text-xs font-black text-white tracking-wider">開火</span>
+        </button>
+      </div>
     </div>
 
     <!-- ==================== 3. 陣亡 / 反假造定位處罰畫面（1小時復活） ==================== -->
@@ -588,6 +600,8 @@
     const RESPAWN_DURATION_MS = 60 * 60 * 1000;
     const AUTH_LOCK_DURATION_MS = 60 * 60 * 1000;
     const RADAR_MAX_RANGE = 600;
+    const MAX_AMMO = 15;
+    const RELOAD_DURATION_MS = 3000;
 
     // ==================== 狀態管理 ====================
     let firebaseReady = false;
@@ -602,6 +616,9 @@
       codename: "",
       authMethod: null,
       hp: 100,
+      ammo: MAX_AMMO,
+      isReloading: false,
+      reloadEndAt: 0,
       kills: 0,
       deaths: 0,
       points: 0,
@@ -708,7 +725,12 @@
     const smokeCdText = document.getElementById("smokeCdText");
     const flashBtn = document.getElementById("flashBtn");
     const flashCdText = document.getElementById("flashCdText");
+    const reloadBtn = document.getElementById("reloadBtn");
+    const reloadBtnLabel = document.getElementById("reloadBtnLabel");
+    const ammoCountText = document.getElementById("ammoCountText");
+    const reloadProgressBar = document.getElementById("reloadProgressBar");
     const fireBtn = document.getElementById("fireBtn");
+    const fireBtnLabel = document.getElementById("fireBtnLabel");
 
     const deathOverlay = document.getElementById("deathOverlay");
     const deathReasonText = document.getElementById("deathReasonText");
@@ -747,14 +769,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v2.7 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v2.8 · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v2.7 · READY";
+          serverStatusText.textContent = "LOCAL AR v2.8 · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v2.7 · READY";
+        serverStatusText.textContent = "LOCAL AR v2.8 · READY";
       }
     }
 
@@ -977,6 +999,41 @@
           osc.connect(g).connect(ctx.destination);
           osc.start(now);
           osc.stop(now + 0.46);
+        } else if (type === "emptyClick") {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(1100, now);
+          osc.frequency.exponentialRampToValueAtTime(300, now + 0.04);
+          g.gain.setValueAtTime(0.18, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+          osc.connect(g).connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.05);
+        } else if (type === "reloadStart") {
+          [320, 480].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "square";
+            osc.frequency.value = freq;
+            g.gain.setValueAtTime(0.12, now + idx * 0.09);
+            g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.07);
+            osc.connect(g).connect(ctx.destination);
+            osc.start(now + idx * 0.09);
+            osc.stop(now + idx * 0.09 + 0.08);
+          });
+        } else if (type === "reloadDone") {
+          [520, 880].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.value = freq;
+            g.gain.setValueAtTime(0.18, now + idx * 0.07);
+            g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.12);
+            osc.connect(g).connect(ctx.destination);
+            osc.start(now + idx * 0.07);
+            osc.stop(now + idx * 0.07 + 0.13);
+          });
         }
       } catch (e) {}
     }
@@ -1238,7 +1295,7 @@
       ctx: null,
       prevBands: null,
       lastSampleTs: 0,
-      w: 48,
+      w: 64,
       h: 36
     };
 
@@ -1474,7 +1531,7 @@
           return;
         }
 
-        const maxShift = 7;
+        const maxShift = 11;
         const shifts = [];
 
         for (let b = 0; b < 3; b++) {
@@ -1486,7 +1543,7 @@
             if (curr[x] < minV) minV = curr[x];
             if (curr[x] > maxV) maxV = curr[x];
           }
-          if (maxV - minV < 10) continue;
+          if (maxV - minV < 6) continue;
 
           const errs = new Float32Array(maxShift * 2 + 1);
           let bestIdx = maxShift;
@@ -1524,8 +1581,8 @@
         if (shifts.length > 0) {
           shifts.sort((a, b) => a - b);
           const medianShift = shifts[Math.floor(shifts.length / 2)];
-          if (Math.abs(medianShift) >= 0.08) {
-            const degPerPx = 66 / w;
+          if (Math.abs(medianShift) >= 0.04) {
+            const degPerPx = 72 / w;
             applyCompassHeading(myState.targetHeading + medianShift * degPerPx, "CAM-FLOW", false);
           }
         }
@@ -1893,6 +1950,9 @@
       }
       if (bestEnemy) return bestEnemy;
 
+      // 滿血時忽略醫療包，避免對空開槍誤觸「血條已滿」提示
+      if (myState.hp >= 100) return null;
+
       let bestMed = null;
       let bestMedAngle = 999;
       for (const m of activeMedkits.values()) {
@@ -1901,12 +1961,41 @@
         if (dist > MEDKIT_SHOOT_RANGE) continue;
         const brng = getBearingDegrees(origin.lat, origin.lng, m.lat, m.lng);
         const diff = Math.abs(normalizeAngleDiff(brng, myState.heading));
-        if (diff <= 14 && diff < bestMedAngle) {
+        if (diff <= 7 && diff < bestMedAngle) {
           bestMedAngle = diff;
           bestMed = { type: "medkit", data: m, dist };
         }
       }
       return bestMed;
+    }
+
+    function startReload(auto = false) {
+      const now = Date.now();
+      if (now < myState.deadUntil) return;
+      if (myState.isReloading) return;
+      if (myState.ammo >= MAX_AMMO) {
+        if (!auto) showToast(`彈匣已滿 (${MAX_AMMO}/${MAX_AMMO})`, "text-emerald-200 border-emerald-400/60", 1400);
+        return;
+      }
+
+      myState.isReloading = true;
+      myState.reloadEndAt = now + RELOAD_DURATION_MS;
+      playSFX("reloadStart");
+      showToast(
+        auto ? "🔄 彈藥耗盡，自動換彈中 (3 秒)..." : "🔄 正在更換彈匣 (3 秒)...",
+        "text-amber-200 border-amber-400/70",
+        1800
+      );
+      updateHudUI();
+    }
+
+    function finishReload() {
+      myState.isReloading = false;
+      myState.reloadEndAt = 0;
+      myState.ammo = MAX_AMMO;
+      playSFX("reloadDone");
+      showToast(`✅ 換彈完成！彈藥 ${MAX_AMMO}/${MAX_AMMO}`, "text-emerald-200 border-emerald-400/70", 1400);
+      updateHudUI();
     }
 
     async function handleFire() {
@@ -1916,10 +2005,25 @@
         showToast("🛡️ 保護裝置開啟中，無法開火", "text-cyan-200 border-cyan-400/60");
         return;
       }
+      if (myState.isReloading) {
+        playSFX("emptyClick");
+        const sec = Math.max(0.1, (myState.reloadEndAt - now) / 1000).toFixed(1);
+        showToast(`🔄 換彈中，請稍候 (${sec}s)`, "text-amber-200 border-amber-400/70", 1200);
+        return;
+      }
+      if (myState.ammo <= 0) {
+        playSFX("emptyClick");
+        startReload(true);
+        return;
+      }
       if (myState.losBlocked) {
         showToast(`🚫 視線受阻（${myState.losReason}），無法射擊`, "text-red-200 border-red-400/70");
         return;
       }
+
+      // 消耗 1 發子彈
+      myState.ammo = Math.max(0, myState.ammo - 1);
+      updateHudUI();
 
       playSFX("shoot");
       muzzleFlash.classList.add("active");
@@ -1932,14 +2036,11 @@
       const locked = findLockedTarget();
       if (!locked) {
         showToast("前方無目標物", "text-amber-200 border-amber-400/60", 1600);
+        if (myState.ammo === 0) startReload(true);
         return;
       }
 
       if (locked.type === "medkit") {
-        if (myState.hp >= 100) {
-          showToast("生命值已滿，無需使用醫療包", "text-emerald-200 border-emerald-400/60");
-          return;
-        }
         myState.hp = Math.min(100, myState.hp + MEDKIT_HEAL_AMOUNT);
         locked.data.active = false;
         playSFX("heal");
@@ -1957,6 +2058,7 @@
           } catch (e) {}
         }
         syncMyPlayerToCloud();
+        if (myState.ammo === 0) startReload(true);
         return;
       }
 
@@ -1990,6 +2092,7 @@
           } catch (e) {}
         }
         syncMyPlayerToCloud();
+        if (myState.ammo === 0) startReload(true);
       }
     }
 
@@ -2195,12 +2298,37 @@
         flashBtn.classList.remove("opacity-55");
       }
 
+      // 彈藥與換彈按鈕狀態
+      if (myState.isReloading) {
+        const remainMs = Math.max(0, myState.reloadEndAt - now);
+        const pct = Math.min(100, Math.max(0, ((RELOAD_DURATION_MS - remainMs) / RELOAD_DURATION_MS) * 100));
+        reloadBtnLabel.textContent = "換彈中";
+        ammoCountText.textContent = `${(remainMs / 1000).toFixed(1)}s`;
+        ammoCountText.className = "text-[11px] font-hud font-black text-amber-300";
+        reloadProgressBar.style.width = `${pct.toFixed(1)}%`;
+        fireBtn.classList.add("opacity-55");
+        fireBtnLabel.textContent = "換彈";
+      } else {
+        reloadBtnLabel.textContent = "換彈";
+        ammoCountText.textContent = `${myState.ammo}/${MAX_AMMO}`;
+        ammoCountText.className =
+          myState.ammo <= 3
+            ? "text-[11px] font-hud font-black text-red-400"
+            : "text-[11px] font-hud font-black text-white";
+        reloadProgressBar.style.width = "0%";
+        fireBtn.classList.remove("opacity-55");
+        fireBtnLabel.textContent = "開火";
+      }
+
       if (now < myState.deadUntil) {
         deathOverlay.classList.remove("hidden");
         deathReasonText.textContent = myState.deathReason || "你已在戰場中陣亡，請等待復活倒數。";
         respawnTimerText.textContent = formatMMSS(myState.deadUntil - now);
       } else if (!deathOverlay.classList.contains("hidden")) {
         myState.hp = 100;
+        myState.ammo = MAX_AMMO;
+        myState.isReloading = false;
+        myState.reloadEndAt = 0;
         myState.deadUntil = 0;
         deathOverlay.classList.add("hidden");
         saveLocalPlayerState();
@@ -2535,6 +2663,18 @@
         const diff = normalizeAngleDiff(myState.targetHeading, myState.heading);
         myState.heading = (myState.heading + diff * Math.min(1, dt * 12) + 360) % 360;
 
+        // 即時更新 3 秒換彈進度條與完成判定
+        if (myState.isReloading) {
+          if (now >= myState.reloadEndAt) {
+            finishReload();
+          } else {
+            const remainMs = myState.reloadEndAt - now;
+            const pct = ((RELOAD_DURATION_MS - remainMs) / RELOAD_DURATION_MS) * 100;
+            reloadProgressBar.style.width = `${Math.min(100, Math.max(0, pct)).toFixed(1)}%`;
+            ammoCountText.textContent = `${(remainMs / 1000).toFixed(1)}s`;
+          }
+        }
+
         if (flashIntensity > 0) {
           if (now > flashHoldUntil) {
             flashIntensity = Math.max(0, flashIntensity - flashDecayRate * dt);
@@ -2680,6 +2820,7 @@
       });
 
       fireBtn.addEventListener("click", handleFire);
+      reloadBtn.addEventListener("click", () => startReload(false));
       shieldBtn.addEventListener("click", toggleShield);
       smokeBtn.addEventListener("click", throwSmokeGrenade);
       flashBtn.addEventListener("click", throwFlashbang);
