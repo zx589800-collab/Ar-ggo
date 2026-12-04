@@ -171,7 +171,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v2.4 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v2.5 · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -748,14 +748,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v2.4 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v2.5 · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v2.4 · READY";
+          serverStatusText.textContent = "LOCAL AR v2.5 · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v2.4 · READY";
+        serverStatusText.textContent = "LOCAL AR v2.5 · READY";
       }
     }
 
@@ -1224,76 +1224,6 @@
       );
     }
 
-    // ==================== 5 層自我修復 3D 羅盤引擎（陀螺儀優先 + 凍結偵測） ====================
-    const compassEngine = {
-      source: "WAIT",
-      eventCount: 0,
-      lastCheckedCount: 0,
-      lastActiveTs: 0,
-      lastRelSensorTs: 0,
-      lastGyroSensorTs: 0,
-      lastAbsSensorTs: 0,
-      lastOrientTs: 0,
-      lastMotionTs: 0,
-      absOffset: 0,
-      hasAbsAnchor: false,
-      lastRelHeading: null,
-      relSensor: null,
-      absSensor: null,
-      gyroSensor: null,
-      listenersBound: false,
-      watchdogStarted: false
-    };
-
-    function headingFromQuaternion(q) {
-      if (!q || q.length < 4) return null;
-      const [x, y, z, w] = q;
-      const eastZ = -2 * (x * z + w * y);
-      const northZ = -2 * (y * z - w * x);
-      const upZ = -(1 - 2 * (x * x + y * y));
-      myState.pitch = Math.acos(Math.max(-1, Math.min(1, -upZ))) * (180 / Math.PI);
-
-      if (Math.hypot(eastZ, northZ) > 0.22) {
-        return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
-      }
-      const eastY = 2 * (x * y - w * z);
-      const northY = 1 - 2 * (x * x + z * z);
-      return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
-    }
-
-    function computeTiltCompensatedHeading(alpha, beta, gamma) {
-      if (alpha === null || Number.isNaN(alpha)) return null;
-      const b = beta !== null && !Number.isNaN(beta) ? beta : 75;
-      const g = gamma !== null && !Number.isNaN(gamma) ? gamma : 0;
-      const degToRad = Math.PI / 180;
-      const _x = b * degToRad;
-      const _y = g * degToRad;
-      const _z = alpha * degToRad;
-
-      const cX = Math.cos(_x), sX = Math.sin(_x);
-      const cY = Math.cos(_y), sY = Math.sin(_y);
-      const cZ = Math.cos(_z), sZ = Math.sin(_z);
-
-      const eastZ = -cZ * sY - sZ * sX * cY;
-      const northZ = -sZ * sY + cZ * sX * cY;
-      if (Math.hypot(eastZ, northZ) > 0.22) {
-        return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
-      }
-      const eastY = -sZ * cX;
-      const northY = cZ * cX;
-      return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
-    }
-
-    function updateCompassHeading(deg, sourceTag, isRelative) {
-      if (deg === null || Number.isNaN(deg)) return;
-      const norm = ((deg % 360) + 360) % 360;
-
-      if (isRelative) {
-        compassEngine.lastRelHeading = norm;
-        myState.targetHeading = (norm + compassEngine.absOffset + 360) % 360;
-      } else {
-        // 絕對磁力計只拿來校準一次偏移或當作沒陀螺儀時的來源，避免室內磁場卡住陀螺儀
-        if (compassEngine.lastRelHeading !== null) {
     // ==================== 4 層無互鎖 3D 羅盤引擎（deviceorientation 優先） ====================
     const compassEngine = {
       source: "WAIT",
