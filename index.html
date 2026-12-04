@@ -148,7 +148,6 @@
       transform: translate(-50%, -50%) scale(1.1);
     }
 
-    /* 隱藏捲軸 */
     .no-scrollbar::-webkit-scrollbar {
       display: none;
     }
@@ -171,7 +170,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v2.6 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v2.7 · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -499,7 +498,7 @@
           </div>
 
           <div class="p-2.5 rounded-xl bg-slate-900/80 border border-amber-500/35 text-[11px] text-amber-200/90 leading-relaxed">
-            💡 若頂部計數器維持 <span class="font-hud">0</span>，請點 Chrome 網址列最左側圖示 →「權限」→ 開啟「動作感測器」，或直接在畫面上左右滑動手動轉向。
+            💡 若硬體羅盤被瀏覽器限制，系統會自動切換為 <span class="font-hud">CAM-FLOW</span> 鏡頭光流追蹤，亦可單指左右滑動畫面微調方向。
           </div>
         </div>
 
@@ -748,14 +747,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v2.6 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v2.7 · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v2.6 · READY";
+          serverStatusText.textContent = "LOCAL AR v2.7 · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v2.6 · READY";
+        serverStatusText.textContent = "LOCAL AR v2.7 · READY";
       }
     }
 
@@ -1042,6 +1041,182 @@
           STORAGE_PLAYER_KEY,
           JSON.stringify({
             codename: myState.codename,
+            hp: myState.hp,
+            kills: myState.kills,
+            deaths: myState.deaths,
+            points: myState.points,
+            shieldLockUntil: myState.shieldLockUntil,
+            smokeCooldownUntil: myState.smokeCooldownUntil,
+            flashCooldownUntil: myState.flashCooldownUntil,
+            deadUntil: myState.deadUntil,
+            deathReason: myState.deathReason
+          })
+        );
+      } catch (e) {}
+    }
+
+    function loadLocalPlayerState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_PLAYER_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        if (d.codename) {
+          myState.codename = d.codename;
+          codenameInput.value = d.codename;
+        }
+        if (typeof d.hp === "number") myState.hp = d.hp;
+        if (typeof d.kills === "number") myState.kills = d.kills;
+        if (typeof d.deaths === "number") myState.deaths = d.deaths;
+        if (typeof d.points === "number") myState.points = d.points;
+        if (typeof d.shieldLockUntil === "number") myState.shieldLockUntil = d.shieldLockUntil;
+        if (typeof d.smokeCooldownUntil === "number") myState.smokeCooldownUntil = d.smokeCooldownUntil;
+        if (typeof d.flashCooldownUntil === "number") myState.flashCooldownUntil = d.flashCooldownUntil;
+        if (typeof d.deadUntil === "number") myState.deadUntil = d.deadUntil;
+        if (d.deathReason) myState.deathReason = d.deathReason;
+      } catch (e) {}
+    }
+
+    // ==================== 反假造定位偵測系統 ====================
+    function updateAntiSpoofUI() {
+      if (antiSpoof.detected) {
+        preLoginAntiSpoofBox.className = "mb-3 px-3 py-2 rounded-xl border border-red-500/70 bg-red-950/60 flex items-center justify-between gap-2 text-xs";
+        preSpoofIcon.textContent = "🚨";
+        preSpoofTitle.textContent = "偵測到虛假定位裝置（已禁止登入）";
+        preSpoofTitle.className = "font-bold text-red-300";
+        preSpoofDesc.textContent = antiSpoof.reason || "請關閉 Mock Location / 模擬定位後重新檢測。";
+        antiSpoofHudBadge.textContent = "GPS 異常";
+        antiSpoofHudBadge.className = "px-1.5 py-0.5 rounded bg-red-500/25 border border-red-400/60 text-red-200 hidden sm:inline";
+        sensorAntiSpoofDetail.textContent = `🚨 異常警告：${antiSpoof.reason}`;
+      } else if (myState.gpsActive && myState.accuracy !== null) {
+        preLoginAntiSpoofBox.className = "mb-3 px-3 py-2 rounded-xl border border-emerald-500/45 bg-emerald-950/40 flex items-center justify-between gap-2 text-xs";
+        preSpoofIcon.textContent = "🛡️";
+        preSpoofTitle.textContent = "反假造定位檢測：通過";
+        preSpoofTitle.className = "font-bold text-emerald-300";
+        preSpoofDesc.textContent = `真實定位訊號正常（精準度 ±${Math.round(myState.accuracy)}m）`;
+        antiSpoofHudBadge.textContent = "GPS 正常";
+        antiSpoofHudBadge.className = "px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 hidden sm:inline";
+        sensorAntiSpoofDetail.textContent = `運作中：訊號驗證正常（±${Math.round(myState.accuracy)}m）。`;
+      } else {
+        preLoginAntiSpoofBox.className = "mb-3 px-3 py-2 rounded-xl border border-emerald-500/35 bg-emerald-950/35 flex items-center justify-between gap-2 text-xs";
+        preSpoofIcon.textContent = "🛡️";
+        preSpoofTitle.textContent = "反假造定位檢測：待定位";
+        preSpoofTitle.className = "font-bold text-emerald-300";
+        preSpoofDesc.textContent = "可直接登入，或允許定位權限以即時驗證訊號。";
+      }
+      refreshAuthLockUI();
+    }
+
+    function triggerSpoofViolation(reason) {
+      if (antiSpoof.detected) return;
+      antiSpoof.detected = true;
+      antiSpoof.reason = reason;
+      playSFX("alarm");
+      updateAntiSpoofUI();
+
+      if (myState.inGame && Date.now() >= myState.deadUntil) {
+        triggerDeath(`🚨 系統偵測到虛假定位（${reason}），已直接判定陣亡並鎖定 1 小時復活。`);
+        showToast(`🚨 偵測到假造定位：${reason}，已判定陣亡！`, "text-red-200 border-red-500/80", 4000);
+      } else {
+        showLoginError(`無法進入遊戲：偵測到虛假定位（${reason}）。請關閉模擬定位軟體後重新檢測。`);
+      }
+    }
+
+    function analyzeGpsFix(pos) {
+      const { latitude, longitude, accuracy, altitude, altitudeAccuracy, speed } = pos.coords;
+      const now = Date.now();
+      const fixTs = pos.timestamp || now;
+
+      // 1. 異常精度檢查（模擬定位常見 accuracy <= 0 或完全精確整數 0/1 且無高程）
+      if (typeof accuracy === "number" && accuracy <= 0) {
+        antiSpoof.exactZeroAccuracyCount++;
+        if (antiSpoof.exactZeroAccuracyCount >= 2) {
+          triggerSpoofViolation("GPS 精準度數值異常（疑似模擬定位注入）");
+          return;
+        }
+      } else {
+        antiSpoof.exactZeroAccuracyCount = 0;
+      }
+
+      // 2. 系統時間戳與 GPS 時間戳大幅偏差（常見於舊座標重播工具）
+      if (Math.abs(now - fixTs) > 120000) {
+        antiSpoof.suspiciousCount++;
+        if (antiSpoof.suspiciousCount >= 3) {
+          triggerSpoofViolation("定位時間戳異常偏移");
+          return;
+        }
+      }
+
+      // 3. 瞬移與超高速移動檢測
+      if (antiSpoof.lastFix) {
+        const dtSec = Math.max(0.25, (now - antiSpoof.lastFix.ts) / 1000);
+        const distM = getDistanceMeters(antiSpoof.lastFix.lat, antiSpoof.lastFix.lng, latitude, longitude);
+        const calcSpeed = distM / dtSec;
+
+        // 排除剛從基地台定位切到高精度衛星定位的大誤差跳動
+        const highAccuracyFix = accuracy <= 35 && antiSpoof.lastFix.accuracy <= 35;
+        if (highAccuracyFix && distM > 120 && calcSpeed > 65) {
+          triggerSpoofViolation(`偵測到異常瞬移（${Math.round(distM)}m / ${dtSec.toFixed(1)}s）`);
+          return;
+        }
+
+        // 模擬搖桿等速移動但無自然速度值
+        if (highAccuracyFix && distM > 15 && distM < 80 && speed === 0 && altitude === null && altitudeAccuracy === null) {
+          antiSpoof.staticMoveCount++;
+          if (antiSpoof.staticMoveCount >= 5) {
+            triggerSpoofViolation("偵測到虛擬搖桿位移特徵");
+            return;
+          }
+        } else {
+          antiSpoof.staticMoveCount = Math.max(0, antiSpoof.staticMoveCount - 1);
+        }
+      }
+
+      antiSpoof.lastFix = { lat: latitude, lng: longitude, accuracy: accuracy || 99, ts: now };
+      myState.lat = latitude;
+      myState.lng = longitude;
+      myState.accuracy = accuracy;
+      myState.gpsActive = true;
+
+      gpsAccuracyText.textContent = `GPS ±${Math.round(accuracy)}m`;
+      sensorGpsStatus.textContent = `定位中 (±${Math.round(accuracy)}m)`;
+      updateAntiSpoofUI();
+
+      if (myState.inGame) {
+        ensureLocalMedkitsAroundPlayer();
+        syncMyPlayerToCloud();
+      }
+    }
+
+    function startGpsWatch() {
+      if (!navigator.geolocation) {
+        gpsAccuracyText.textContent = "不支援 GPS";
+        sensorGpsStatus.textContent = "裝置不支援定位";
+        preSpoofDesc.textContent = "此瀏覽器不支援 GPS 定位 API。";
+        return;
+      }
+
+      if (antiSpoof.watchId !== null) {
+        navigator.geolocation.clearWatch(antiSpoof.watchId);
+        antiSpoof.watchId = null;
+      }
+
+      antiSpoof.watchId = navigator.geolocation.watchPosition(
+        analyzeGpsFix,
+        err => {
+          const msg =
+            err.code === 1
+              ? "定位權限被拒絕（請於瀏覽器允許定位）"
+              : err.code === 2
+              ? "暫時無法取得衛星訊號"
+              : "定位請求逾時，持續重試中";
+          gpsAccuracyText.textContent = "GPS 待授權";
+          sensorGpsStatus.textContent = msg;
+          preSpoofDesc.textContent = msg;
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+      );
+    }
+
     // ==================== 5 層無互鎖 3D 羅盤引擎（含鏡頭光流 CAM-FLOW 自動備援） ====================
     const compassEngine = {
       source: "WAIT",
@@ -1058,7 +1233,6 @@
       lastError: ""
     };
 
-    // 鏡頭視覺光流狀態（當手機 Chrome 封鎖或凍結硬體陀螺儀時自動接手轉向）
     const opticalFlow = {
       canvas: null,
       ctx: null,
@@ -1129,7 +1303,6 @@
       }
     }
 
-    // 依序嘗試 Generic Sensor：Absolute -> Relative -> Gyroscope，任一失敗自動換下一個
     function tryStartGenericSensorChain(index = 0) {
       const candidates = [
         { cls: window.AbsoluteOrientationSensor, tag: "ABS-Q", type: "quat" },
@@ -1171,7 +1344,6 @@
           } else {
             const dt = lastGyroTs ? Math.min(0.1, (now - lastGyroTs) / 1000) : 0.033;
             lastGyroTs = now;
-            // 直立持機時繞機身 Y 軸旋轉對應水平轉向 (rad/s -> deg/s)
             const yawRad = myState.pitch > 45 ? -(sensor.y || 0) : -(sensor.z || 0);
             const deltaDeg = yawRad * (180 / Math.PI) * dt;
             if (Math.abs(deltaDeg) > 0.04 && Math.abs(deltaDeg) < 25) {
@@ -1191,7 +1363,6 @@
         sensor.start();
         compassEngine.genericSensor = sensor;
 
-        // 若 900ms 內沒有任何讀數，切換下一個備援感測器
         compassEngine.fallbackTimer = setTimeout(() => {
           if (!gotReading && compassEngine.genericSensor === sensor) {
             try { sensor.stop(); } catch (e) {}
@@ -1257,14 +1428,12 @@
       }
     }
 
-    // 鏡頭視覺光流轉向追蹤（當硬體感測器未回傳時自動啟動）
     function updateCameraOpticalFlow(now) {
       if (!myState.cameraActive || cameraVideo.readyState < 2) return;
       if (compassEngine.touchDragging) {
         opticalFlow.prevBands = null;
         return;
       }
-      // 若硬體感測器在 1.2 秒內有正常更新，完全交給硬體感測器
       if (now - compassEngine.lastHwTs < 1200) {
         opticalFlow.prevBands = null;
         return;
@@ -1284,7 +1453,6 @@
         ctx.drawImage(cameraVideo, 0, 0, w, h);
         const img = ctx.getImageData(0, 0, w, h).data;
 
-        // 取上、中、下三個水平帶的平均亮度曲線（中位數可過濾畫面中移動的物體）
         const bandRanges = [[5, 11], [14, 21], [24, 30]];
         const currBands = bandRanges.map(([y0, y1]) => {
           const arr = new Float32Array(w);
@@ -1313,7 +1481,6 @@
           const prev = opticalFlow.prevBands[b];
           const curr = currBands[b];
 
-          // 檢查對比度，避免鏡頭被遮住或純色牆面造成漂移
           let minV = 255, maxV = 0;
           for (let x = maxShift; x < w - maxShift; x++) {
             if (curr[x] < minV) minV = curr[x];
@@ -1410,7 +1577,6 @@
           ? `感測器權限：${permSummary}`
           : "已啟動 3D 羅盤 + 鏡頭光流備援";
 
-        // 若 1 秒內標準事件無回傳，啟動 Generic Sensor 備援鏈
         compassEngine.fallbackTimer = setTimeout(() => {
           const now = Date.now();
           if (now - compassEngine.lastAbsOrientTs > 900 && now - compassEngine.lastRelOrientTs > 900) {
@@ -1425,7 +1591,6 @@
       }
     }
 
-    // 單指左右滑動手動轉向備援
     function bindTouchCompassDrag() {
       let lastX = 0;
 
@@ -1639,7 +1804,7 @@
       let decay = 0.22;
 
       if (isFront180) {
-        const distFactor = dist <= 25 ? 1.0 : Math.max(0.65, 1 - (dist - 25) / (FLASH_MAX_RADIUS - 25) * 0.35);
+        const distFactor = dist <= 25 ? 1.0 : Math.max(0.65, 1 - ((dist - 25) / (FLASH_MAX_RADIUS - 25)) * 0.35);
         peakOpacity = 1.0;
         holdMs = Math.round(2800 * distFactor + 1000);
         decay = 0.22;
