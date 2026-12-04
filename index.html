@@ -35,7 +35,7 @@
 
     /* 軍用深色半透明玻璃面板 */
     .hud-glass {
-      background: rgba(5, 11, 20, 0.8);
+      background: rgba(5, 11, 20, 0.82);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid rgba(16, 185, 129, 0.32);
@@ -440,7 +440,7 @@
           </div>
         </div>
 
-        <!-- 右上：玩家血量、戰績與設定齒輪 -->
+        <!-- 右上：玩家血量、積分戰績與排名/設定 -->
         <div class="flex flex-col items-end gap-2 pointer-events-auto max-w-[54%]">
           <div class="hud-glass rounded-2xl px-3 py-2 w-full min-w-[164px]">
             <div class="flex items-center justify-between gap-1.5 mb-1">
@@ -680,7 +680,7 @@
 
   </div>
 
-  <!-- ==================== 8. 核心腳本 (Firebase + 三合一感測器 + 四層 LOS + 投擲道具 + 醫療包) ==================== -->
+  <!-- ==================== 8. 核心腳本 (Firebase + 三合一感測器 + 四層 LOS + 投擲道具 + 醫療包 + 排行榜) ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import {
@@ -706,6 +706,10 @@
       onSnapshot
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
+    // ==================== GitHub Pages 獨立部署專用設定 ====================
+    // 若要多人跨裝置即時對戰，請將 Firebase 控制台取得的 firebaseConfig 貼在下方（取代 null）
+    const USER_FIREBASE_CONFIG = null;
+
     // ==================== 遊戲核心常數 ====================
     const RADAR_MAX_METERS = 600;                // 600m 雷達與交戰範圍
     const CAMERA_HALF_FOV_DEG = 30;              // 手機鏡頭水平可視半角 ±30°
@@ -716,7 +720,18 @@
     const RESPAWN_DURATION_MS = 60 * 60 * 1000;  // 陣亡後 1 小時復活
     const AUTH_SWITCH_LOCK_MS = 60 * 60 * 1000;  // 同一手機 1 小時內不得切換不同認證方式
     const THROWABLE_CD_MS = 3 * 60 * 1000;       // 煙霧彈與閃光彈各 3 分鐘冷卻
-// ... existing code ... -->
+    const SMOKE_DURATION_MS = 25 * 1000;         // 煙霧持續 25 秒
+    const SMOKE_RADIUS_METERS = 25;              // 煙霧遮蔽半徑 25m
+    const FLASH_RADIUS_METERS = 35;              // 閃光彈致盲半徑 35m
+    const FLASH_BLIND_MS = 3500;                 // 閃光彈致盲 3.5 秒
+    const MEDKIT_SHOOT_RANGE_M = 50;             // 50m 內可射擊醫療包回血
+    const MEDKIT_HEAL_AMOUNT = 30;               // 射擊醫療包回復 30% HP
+    const MEDKIT_TTL_MS = 20 * 60 * 1000;        // 醫療包存活 20 分鐘
+    const MAX_MEDKITS_PER_GRID = 2;              // 每個 1.1km 網格最多 2 個稀疏醫療包
+    const DAMAGE_PER_SHOT = 25;                  // 每發子彈傷害 25
+    const MAX_HP = 100;
+
+    // ==================== Firebase 初始化 ====================
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'global-ar-hunt-v2';
     const rawFirebaseConfig = USER_FIREBASE_CONFIG || (typeof __firebase_config !== 'undefined' ? __firebase_config : null);
     const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
@@ -730,7 +745,29 @@
     };
 
     let app = null, auth = null, db = null;
-// ... existing code ... -->
+    let firebaseReady = false;
+    let currentUser = null;
+
+    let unsubSelf = null;
+    let unsubPlayers = null;
+    let unsubEvents = null;
+    let unsubMedkits = null;
+
+    try {
+      if (rawFirebaseConfig) {
+        const cfg = typeof rawFirebaseConfig === 'string' ? JSON.parse(rawFirebaseConfig) : rawFirebaseConfig;
+        if (cfg && cfg.apiKey) {
+          app = initializeApp(cfg);
+          auth = getAuth(app);
+          db = getFirestore(app);
+          firebaseReady = true;
+        }
+      }
+    } catch (err) {
+      console.warn('Firebase 初始化失敗，將切換至本機備援模式:', err);
+      firebaseReady = false;
+    }
+
     // ==================== 玩家與戰場狀態 ====================
     const myState = {
       uid: '',
@@ -741,7 +778,156 @@
       kills: 0,
       deaths: 0,
       shieldActive: false,
-// ... existing code ... -->
+      shieldLockUntil: 0,
+      respawnAt: 0,
+      smokeCdUntil: 0,
+      flashCdUntil: 0,
+      lat: null,
+      lng: null,
+      accuracy: null,
+      gridCell: null,
+      rawHeading: 0,
+      smoothedHeading: 0,
+      compassOffset: 0,
+      pitchDeg: 0,
+      lastProcessedHitAt: 0,
+      blindUntil: 0
+    };
+
+    const permState = { cam: false, gps: false, gyro: false };
+
+    let sectorPlayers = [];
+    let nearbyPlayers = [];
+    let sectorEvents = [];
+    let activeSmokes = [];
+    let processedFlashIds = new Set();
+    let sectorMedkits = [];
+    let nearbyMedkits = [];
+
+    // OSM 建築物快取 (用於 LOS 障礙物偵測)
+    let buildingPolygons = [];
+    let lastOsmFetchPos = null;
+    let osmFetching = false;
+
+    // 光學近距離遮蔽狀態
+    let isOpticalBlocked = false;
+    let isInsideSmoke = false;
+
+    // 鎖定目標 (敵人或 50m 內醫療包)
+    let lockedEnemy = null;
+    let lockedMedkit = null;
+    let lockedEnemyLosStatus = { clear: true, reason: '' };
+
+    let soundEnabled = true;
+    let geoWatchId = null;
+    let heartbeatTimer = null;
+    let cameraStream = null;
+    let isFiringCooldown = false;
+    let orientationBound = false;
+    let lastAbsoluteOrientationAt = 0;
+
+    // ==================== DOM 參照 ====================
+    const opticalCanvas = document.getElementById('opticalCanvas');
+    const opticalCtx = opticalCanvas.getContext('2d', { willReadFrequently: true });
+
+    const loginScreen = document.getElementById('loginScreen');
+    const permissionScreen = document.getElementById('permissionScreen');
+    const gameContainer = document.getElementById('gameContainer');
+    const callsignInput = document.getElementById('callsignInput');
+    const anonLoginBtn = document.getElementById('anonLoginBtn');
+    const googleLoginBtn = document.getElementById('googleLoginBtn');
+    const appleLoginBtn = document.getElementById('appleLoginBtn');
+    const authLockNotice = document.getElementById('authLockNotice');
+    const loginStatus = document.getElementById('loginStatus');
+
+    const permCamBadge = document.getElementById('permCamBadge');
+    const permGpsBadge = document.getElementById('permGpsBadge');
+    const permGyroBadge = document.getElementById('permGyroBadge');
+    const reqCamBtn = document.getElementById('reqCamBtn');
+    const reqGpsBtn = document.getElementById('reqGpsBtn');
+    const reqGyroBtn = document.getElementById('reqGyroBtn');
+    const enterBattleBtn = document.getElementById('enterBattleBtn');
+
+    const cameraVideo = document.getElementById('cameraVideo');
+    const cameraFallback = document.getElementById('cameraFallback');
+    const retryCameraInlineBtn = document.getElementById('retryCameraInlineBtn');
+    const arTargetsLayer = document.getElementById('arTargetsLayer');
+    const smokeScreenOverlay = document.getElementById('smokeScreenOverlay');
+    const shieldOverlay = document.getElementById('shieldOverlay');
+    const damageVignette = document.getElementById('damageVignette');
+    const healVignette = document.getElementById('healVignette');
+    const muzzleFlash = document.getElementById('muzzleFlash');
+    const flashblindOverlay = document.getElementById('flashblindOverlay');
+
+    const crosshair = document.getElementById('crosshair');
+    const crosshairSvg = document.getElementById('crosshairSvg');
+    const losWarnBanner = document.getElementById('losWarnBanner');
+    const lockOnBanner = document.getElementById('lockOnBanner');
+    const lockTargetSub = document.getElementById('lockTargetSub');
+    const hitMarker = document.getElementById('hitMarker');
+
+    const compassTapeCanvas = document.getElementById('compassTapeCanvas');
+    const compassTapeCtx = compassTapeCanvas.getContext('2d');
+    const radarCanvas = document.getElementById('radarCanvas');
+    const radarCtx = radarCanvas.getContext('2d');
+
+    const hudLosBadge = document.getElementById('hudLosBadge');
+    const hudHeadingText = document.getElementById('hudHeadingText');
+    const hudGpsAcc = document.getElementById('hudGpsAcc');
+    const nearbyCountText = document.getElementById('nearbyCountText');
+    const medkitCountText = document.getElementById('medkitCountText');
+
+    const hudCallsign = document.getElementById('hudCallsign');
+    const hudHpText = document.getElementById('hudHpText');
+    const hudHpBar = document.getElementById('hudHpBar');
+    const hudPoints = document.getElementById('hudPoints');
+    const hudKills = document.getElementById('hudKills');
+    const hudDeaths = document.getElementById('hudDeaths');
+    const statusDot = document.getElementById('statusDot');
+
+    const shieldToggleBtn = document.getElementById('shieldToggleBtn');
+    const shieldBtnTitle = document.getElementById('shieldBtnTitle');
+    const shieldBtnSub = document.getElementById('shieldBtnSub');
+    const shieldHint = document.getElementById('shieldHint');
+    const smokeBtn = document.getElementById('smokeBtn');
+    const smokeBtnSub = document.getElementById('smokeBtnSub');
+    const flashBtn = document.getElementById('flashBtn');
+    const flashBtnSub = document.getElementById('flashBtnSub');
+    const fireBtn = document.getElementById('fireBtn');
+    const fireLockLabel = document.getElementById('fireLockLabel');
+
+    const kiaOverlay = document.getElementById('kiaOverlay');
+    const kiaCountdown = document.getElementById('kiaCountdown');
+    const kiaReasonText = document.getElementById('kiaReasonText');
+    const kiaOpenSettingsBtn = document.getElementById('kiaOpenSettingsBtn');
+
+    const openLeaderboardBtn = document.getElementById('openLeaderboardBtn');
+    const leaderboardModal = document.getElementById('leaderboardModal');
+    const closeLeaderboardBtn = document.getElementById('closeLeaderboardBtn');
+    const refreshLeaderboardBtn = document.getElementById('refreshLeaderboardBtn');
+    const leaderboardList = document.getElementById('leaderboardList');
+    const myRankText = document.getElementById('myRankText');
+    const myRankPoints = document.getElementById('myRankPoints');
+    const leaderboardSyncHint = document.getElementById('leaderboardSyncHint');
+
+    const openSettingsBtn = document.getElementById('openSettingsBtn');
+    const settingsModal = document.getElementById('settingsModal');
+    const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+    const drawerGpsStatus = document.getElementById('drawerGpsStatus');
+    const drawerCoords = document.getElementById('drawerCoords');
+    const drawerBuildingCount = document.getElementById('drawerBuildingCount');
+    const drawerPitchVal = document.getElementById('drawerPitchVal');
+    const drawerSyncStatus = document.getElementById('drawerSyncStatus');
+    const drawerUid = document.getElementById('drawerUid');
+    const compassOffsetSlider = document.getElementById('compassOffsetSlider');
+    const compassOffsetVal = document.getElementById('compassOffsetVal');
+    const resetCompassOffsetBtn = document.getElementById('resetCompassOffsetBtn');
+    const drawerReauthBtn = document.getElementById('drawerReauthBtn');
+    const soundToggleBtn = document.getElementById('soundToggleBtn');
+    const soundStatusText = document.getElementById('soundStatusText');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const combatToastContainer = document.getElementById('combatToastContainer');
+
     // ==================== 本機狀態持久化與 1 小時裝置認證鎖定 ====================
     function getDeviceAuthLock() {
       try {
@@ -759,7 +945,6 @@
     function setDeviceAuthLock(method) {
       try {
         const existing = getDeviceAuthLock();
-        // 若尚未鎖定，或使用相同方式登入，設定/維持 1 小時鎖定期
         const lockedUntil = (existing && existing.method === method)
           ? existing.lockedUntil
           : Date.now() + AUTH_SWITCH_LOCK_MS;
@@ -830,39 +1015,405 @@
       } catch (_) {}
     }
 
-    // ==================== DOM 參照 ====================
-    const opticalCanvas = document.getElementById('opticalCanvas');
-    const opticalCtx = opticalCanvas.getContext('2d', { willReadFrequently: true });
+    // ==================== Web Audio API 戰術音效 ====================
+    let audioCtx = null;
 
-    const loginScreen = document.getElementById('loginScreen');
-    const permissionScreen = document.getElementById('permissionScreen');
-    const gameContainer = document.getElementById('gameContainer');
-    const callsignInput = document.getElementById('callsignInput');
-    const anonLoginBtn = document.getElementById('anonLoginBtn');
-    const googleLoginBtn = document.getElementById('googleLoginBtn');
-    const appleLoginBtn = document.getElementById('appleLoginBtn');
-    const authLockNotice = document.getElementById('authLockNotice');
-    const loginStatus = document.getElementById('loginStatus');
-// ... existing code ... -->
-    const hudCallsign = document.getElementById('hudCallsign');
-    const hudHpText = document.getElementById('hudHpText');
-    const hudHpBar = document.getElementById('hudHpBar');
-    const hudPoints = document.getElementById('hudPoints');
-    const hudKills = document.getElementById('hudKills');
-    const hudDeaths = document.getElementById('hudDeaths');
-    const statusDot = document.getElementById('statusDot');
-// ... existing code ... -->
-    const openLeaderboardBtn = document.getElementById('openLeaderboardBtn');
-    const leaderboardModal = document.getElementById('leaderboardModal');
-    const closeLeaderboardBtn = document.getElementById('closeLeaderboardBtn');
-    const refreshLeaderboardBtn = document.getElementById('refreshLeaderboardBtn');
-    const leaderboardList = document.getElementById('leaderboardList');
-    const myRankText = document.getElementById('myRankText');
-    const myRankPoints = document.getElementById('myRankPoints');
-    const leaderboardSyncHint = document.getElementById('leaderboardSyncHint');
+    function getAudioCtx() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
 
-    const openSettingsBtn = document.getElementById('openSettingsBtn');
-// ... existing code ... -->
+    function playSound(type) {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (type === 'shoot') {
+        const len = Math.floor(ctx.sampleRate * 0.12);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1100, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+        src.connect(filter).connect(gain).connect(ctx.destination);
+        src.start(now);
+
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(45, now + 0.09);
+        og.gain.setValueAtTime(0.28, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        osc.connect(og).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else if (type === 'hit') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1250, now);
+        osc.frequency.exponentialRampToValueAtTime(1850, now + 0.06);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.07);
+      } else if (type === 'kill') {
+        [880, 1320, 1760].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.07);
+          gain.gain.setValueAtTime(0.2, now + i * 0.07);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.15);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + i * 0.07);
+          osc.stop(now + i * 0.07 + 0.15);
+        });
+      } else if (type === 'heal') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.06);
+          gain.gain.setValueAtTime(0.18, now + i * 0.06);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.16);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + i * 0.06);
+          osc.stop(now + i * 0.06 + 0.16);
+        });
+      } else if (type === 'smoke') {
+        const len = Math.floor(ctx.sampleRate * 0.7);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.5));
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(900, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.26, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.7);
+        src.connect(filter).connect(gain).connect(ctx.destination);
+        src.start(now);
+      } else if (type === 'flashbang') {
+        const len = Math.floor(ctx.sampleRate * 0.18);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.2));
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.42, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+        src.connect(gain).connect(ctx.destination);
+        src.start(now);
+
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(3400, now);
+        og.gain.setValueAtTime(0.14, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
+        osc.connect(og).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 2.65);
+      } else if (type === 'shieldOn') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(560, now + 0.24);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.26);
+      } else if (type === 'block') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.1);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.11);
+      } else if (type === 'damage') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.linearRampToValueAtTime(65, now + 0.2);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.22);
+      } else if (type === 'kia') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(300, now);
+        osc.frequency.linearRampToValueAtTime(80, now + 0.7);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.72);
+      }
+    }
+
+    // ==================== 通用工具函式 ====================
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[ch]));
+    }
+
+    function showCombatToast(message, tone = 'emerald') {
+      const styles = {
+        emerald: 'bg-emerald-950/92 border-emerald-400/70 text-emerald-100',
+        cyan: 'bg-cyan-950/92 border-cyan-400/70 text-cyan-100',
+        amber: 'bg-amber-950/92 border-amber-400/70 text-amber-100',
+        red: 'bg-red-950/92 border-red-400/70 text-red-100',
+        slate: 'bg-slate-900/95 border-slate-400/70 text-slate-100'
+      };
+      const el = document.createElement('div');
+      el.className = `px-3.5 py-2 rounded-xl border text-xs font-bold text-center shadow-lg transition-all duration-300 ${styles[tone] || styles.emerald}`;
+      el.textContent = message;
+      combatToastContainer.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 300);
+      }, 2600);
+    }
+
+    function formatMMSS(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function normalizeAngle(deg) {
+      return ((deg % 360) + 360) % 360;
+    }
+
+    function getShortestAngleDelta(targetDeg, currentDeg) {
+      return ((targetDeg - currentDeg + 540) % 360) - 180;
+    }
+
+    function getHeading() {
+      return normalizeAngle(myState.smoothedHeading + myState.compassOffset);
+    }
+
+    function getCardinalText(deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    function toRad(d) { return (d * Math.PI) / 180; }
+    function toDeg(r) { return (r * 180) / Math.PI; }
+
+    function calcDistanceMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function calcBearingDegrees(lat1, lng1, lat2, lng2) {
+      const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+      return normalizeAngle(toDeg(Math.atan2(y, x)));
+    }
+
+    function projectDestination(lat, lng, bearingDeg, distanceMeters) {
+      const R = 6371000;
+      const d = distanceMeters / R;
+      const brng = toRad(bearingDeg);
+      const lat1 = toRad(lat);
+      const lng1 = toRad(lng);
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng));
+      const lng2 = lng1 + Math.atan2(Math.sin(brng) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+      return { lat: toDeg(lat2), lng: toDeg(lng2) };
+    }
+
+    function computeGridCell(lat, lng) {
+      return `${Math.floor(lat * 100)}_${Math.floor(lng * 100)}`;
+    }
+
+    function getNearby9GridCells(lat, lng) {
+      const baseLat = Math.floor(lat * 100);
+      const baseLng = Math.floor(lng * 100);
+      const cells = [];
+      for (let dLat = -1; dLat <= 1; dLat++) {
+        for (let dLng = -1; dLng <= 1; dLng++) {
+          cells.push(`${baseLat + dLat}_${baseLng + dLng}`);
+        }
+      }
+      return cells;
+    }
+
+    // ==================== 四層 LOS 障礙物偵測幾何演算法 ====================
+    function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+      const ccw = (p1x, p1y, p2x, p2y, p3x, p3y) => (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x);
+      return (ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy)) &&
+             (ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy));
+    }
+
+    function rayBlockedByBuildings(lat1, lng1, lat2, lng2) {
+      if (buildingPolygons.length === 0) return false;
+      const minLat = Math.min(lat1, lat2), maxLat = Math.max(lat1, lat2);
+      const minLng = Math.min(lng1, lng2), maxLng = Math.max(lng1, lng2);
+
+      for (const poly of buildingPolygons) {
+        if (poly.maxLat < minLat || poly.minLat > maxLat || poly.maxLng < minLng || poly.minLng > maxLng) continue;
+        const pts = poly.points;
+        for (let i = 0; i < pts.length - 1; i++) {
+          if (segmentsIntersect(lng1, lat1, lng2, lat2, pts[i][1], pts[i][0], pts[i + 1][1], pts[i + 1][0])) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function rayBlockedBySmokes(lat1, lng1, lat2, lng2) {
+      if (activeSmokes.length === 0) return false;
+      const cosLat = Math.cos(toRad(lat1));
+      const mPerDegLat = 111320;
+      const mPerDegLng = 111320 * cosLat;
+      const ax = 0, ay = 0;
+      const bx = (lng2 - lng1) * mPerDegLng;
+      const by = (lat2 - lat1) * mPerDegLat;
+      const abLenSq = bx * bx + by * by;
+      if (abLenSq < 1) return false;
+
+      for (const s of activeSmokes) {
+        const cx = (s.lng - lng1) * mPerDegLng;
+        const cy = (s.lat - lat1) * mPerDegLat;
+        const t = Math.max(0, Math.min(1, (cx * bx + cy * by) / abLenSq));
+        const px = ax + t * bx;
+        const py = ay + t * by;
+        const dist = Math.hypot(cx - px, cy - py);
+        if (dist <= (s.radius || SMOKE_RADIUS_METERS)) return true;
+      }
+      return false;
+    }
+
+    async function fetchOsmBuildings(lat, lng) {
+      if (osmFetching) return;
+      if (lastOsmFetchPos && calcDistanceMeters(lat, lng, lastOsmFetchPos.lat, lastOsmFetchPos.lng) < 250) return;
+
+      osmFetching = true;
+      lastOsmFetchPos = { lat, lng };
+      const q = `[out:json][timeout:10];way["building"](around:450,${lat.toFixed(5)},${lng.toFixed(5)});out geom;`;
+      try {
+        const res = await fetch('https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(q),
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+        });
+        if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
+        const json = await res.json();
+        const polys = [];
+        if (json && Array.isArray(json.elements)) {
+          for (const el of json.elements) {
+            if (!el.geometry || el.geometry.length < 3) continue;
+            let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+            const pts = el.geometry.map(g => {
+              if (g.lat < minLat) minLat = g.lat;
+              if (g.lat > maxLat) maxLat = g.lat;
+              if (g.lon < minLng) minLng = g.lon;
+              if (g.lon > maxLng) maxLng = g.lon;
+              return [g.lat, g.lon];
+            });
+            polys.push({ minLat, maxLat, minLng, maxLng, points: pts });
+          }
+        }
+        buildingPolygons = polys;
+        drawerBuildingCount.textContent = `${buildingPolygons.length} 棟`;
+      } catch (err) {
+        console.warn('OSM 建築物資料載入略過:', err);
+      } finally {
+        osmFetching = false;
+      }
+    }
+
+    function analyzeOpticalOcclusion() {
+      if (!cameraStream || cameraVideo.readyState < 2) {
+        isOpticalBlocked = false;
+        return;
+      }
+      try {
+        opticalCtx.drawImage(cameraVideo, 0, 0, 32, 32);
+        const data = opticalCtx.getImageData(0, 0, 32, 32).data;
+        let sum = 0, sumSq = 0;
+        const count = 32 * 32;
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          sum += lum;
+          sumSq += lum * lum;
+        }
+        const mean = sum / count;
+        const stdDev = Math.sqrt(Math.max(0, (sumSq / count) - mean * mean));
+        isOpticalBlocked = (mean < 22 && stdDev < 12) || (stdDev < 7.5);
+      } catch (_) {
+        isOpticalBlocked = false;
+      }
+    }
+
+    function evaluateTargetLOS(target) {
+      if (isOpticalBlocked) return { clear: false, reason: '鏡頭被近距離遮蔽' };
+      if (isInsideSmoke) return { clear: false, reason: '身處煙霧彈濃煙內' };
+      if (Math.abs(myState.pitchDeg) > 45) return { clear: false, reason: '槍口俯仰角偏離地平線' };
+      if (myState.lat !== null && target.lat !== undefined) {
+        if (rayBlockedBySmokes(myState.lat, myState.lng, target.lat, target.lng)) {
+          return { clear: false, reason: '視線被煙霧彈遮蔽' };
+        }
+        if (rayBlockedByBuildings(myState.lat, myState.lng, target.lat, target.lng)) {
+          return { clear: false, reason: '視線被建築物牆體阻擋' };
+        }
+      }
+      return { clear: true, reason: '' };
+    }
+
+    // ==================== Firestore 集合路徑 ====================
+    const colPlayers = () => collection(db, 'artifacts', appId, 'public', 'data', 'global_players');
+    const docPlayer = (uid) => doc(db, 'artifacts', appId, 'public', 'data', 'global_players', uid);
+    const colEvents = () => collection(db, 'artifacts', appId, 'public', 'data', 'tactical_events');
+    const colMedkits = () => collection(db, 'artifacts', appId, 'public', 'data', 'world_medkits');
+    const docMedkit = (id) => doc(db, 'artifacts', appId, 'public', 'data', 'world_medkits', id);
+    const docPrivateProfile = (uid) => doc(db, 'artifacts', appId, 'users', uid, 'profile', 'state');
+
+    async function syncMyStateToCloud(isOnline = true) {
+      saveLocalState();
+      if (!firebaseReady || !currentUser) return;
+      const now = Date.now();
       const pub = {
         uid: myState.uid,
         callsign: myState.callsign,
@@ -893,17 +1444,378 @@
         flashCdUntil: myState.flashCdUntil,
         updatedAt: now
       };
-// ... existing code ... -->
-      // 同時監聽絕對與一般方向事件，避免 Android Chrome 絕對事件卡死時羅盤完全不動
+      try {
+        await Promise.all([
+          setDoc(docPlayer(myState.uid), pub, { merge: true }),
+          setDoc(docPrivateProfile(myState.uid), priv, { merge: true })
+        ]);
+        drawerSyncStatus.textContent = '全球伺服器連線中';
+      } catch (err) {
+        console.error('同步失敗:', err);
+        drawerSyncStatus.textContent = '同步異常';
+      }
+    }
+
+    // ==================== 稀疏世界醫療包生成 ====================
+    async function ensureSparseMedkitsInGrid(lat, lng, gridCell) {
+      const now = Date.now();
+      const activeInGrid = sectorMedkits.filter(m => m.gridCell === gridCell && !m.claimed && m.expiresAt > now);
+      if (activeInGrid.length >= MAX_MEDKITS_PER_GRID) return;
+
+      const slotsToSpawn = MAX_MEDKITS_PER_GRID - activeInGrid.length;
+      for (let i = 0; i < slotsToSpawn; i++) {
+        const slotIdx = (activeInGrid.length + i) % MAX_MEDKITS_PER_GRID;
+        const id = `medkit_${gridCell}_slot${slotIdx}`;
+        const randDist = 18 + Math.random() * 26;
+        const randBearing = Math.random() * 360;
+        const pos = projectDestination(lat, lng, randBearing, randDist);
+        const payload = {
+          id,
+          gridCell,
+          lat: pos.lat,
+          lng: pos.lng,
+          claimed: false,
+          spawnedAt: now,
+          expiresAt: now + MEDKIT_TTL_MS
+        };
+
+        if (firebaseReady && currentUser) {
+          try {
+            const existingSnap = await getDoc(docMedkit(id));
+            if (existingSnap.exists()) {
+              const ex = existingSnap.data();
+              if (!ex.claimed && Number(ex.expiresAt || 0) > now) continue;
+            }
+            await setDoc(docMedkit(id), payload);
+          } catch (_) {}
+        } else {
+          if (!sectorMedkits.some(m => m.id === id && !m.claimed && m.expiresAt > now)) {
+            sectorMedkits.push(payload);
+            recomputeBattlefield();
+          }
+        }
+      }
+    }
+
+    // ==================== Firestore 監聽器 ====================
+    function startListeningSelf() {
+      if (!firebaseReady || !currentUser) return;
+      if (unsubSelf) unsubSelf();
+      unsubSelf = onSnapshot(docPlayer(myState.uid), (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        const hitAt = Number(d.lastHitAt || 0);
+        if (hitAt > myState.lastProcessedHitAt) {
+          myState.lastProcessedHitAt = hitAt;
+          const attacker = d.lastHitBy || '未知對手';
+          const wasDead = isPlayerDead();
+
+          if (typeof d.hp === 'number') myState.hp = d.hp;
+          if (typeof d.deaths === 'number') myState.deaths = d.deaths;
+          if (typeof d.respawnAt === 'number') myState.respawnAt = d.respawnAt;
+          if (d.shieldActive === false) myState.shieldActive = false;
+
+          damageVignette.classList.add('active');
+          setTimeout(() => damageVignette.classList.remove('active'), 260);
+          if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+
+          if (myState.hp <= 0 && !wasDead) {
+            playSound('kia');
+            kiaReasonText.innerHTML = `你已被實體玩家 <strong class="text-red-300">${escapeHtml(attacker)}</strong> 擊殺！<br/>武器與保護裝置已停用，1 小時後自動復活。`;
+            showCombatToast(`遭到 ${attacker} 擊殺！進入 1 小時復活倒數`, 'red');
+            syncMyStateToCloud(true);
+          } else if (myState.hp > 0) {
+            playSound('damage');
+            showCombatToast(`遭到 ${attacker} 擊中！剩餘 HP ${myState.hp}`, 'red');
+          }
+          updateHUD();
+        }
+      });
+    }
+
+    function subscribeGridSectors(lat, lng) {
+      if (!firebaseReady || !currentUser) {
+        ensureSparseMedkitsInGrid(lat, lng, computeGridCell(lat, lng));
+        return;
+      }
+      const cells = getNearby9GridCells(lat, lng);
+      if (unsubPlayers) unsubPlayers();
+      if (unsubEvents) unsubEvents();
+      if (unsubMedkits) unsubMedkits();
+
+      unsubPlayers = onSnapshot(query(colPlayers(), where('gridCell', 'in', cells)), (snap) => {
+        const list = [];
+        snap.forEach((docSnap) => {
+          if (docSnap.id === myState.uid) return;
+          list.push({ ...docSnap.data(), uid: docSnap.id });
+        });
+        sectorPlayers = list;
+        recomputeBattlefield();
+      });
+
+      unsubEvents = onSnapshot(query(colEvents(), where('gridCell', 'in', cells)), (snap) => {
+        const list = [];
+        snap.forEach((docSnap) => list.push({ ...docSnap.data(), id: docSnap.id }));
+        sectorEvents = list;
+        processTacticalEvents();
+        recomputeBattlefield();
+      });
+
+      unsubMedkits = onSnapshot(query(colMedkits(), where('gridCell', 'in', cells)), (snap) => {
+        const list = [];
+        snap.forEach((docSnap) => list.push({ ...docSnap.data(), id: docSnap.id }));
+        sectorMedkits = list;
+        recomputeBattlefield();
+        ensureSparseMedkitsInGrid(lat, lng, computeGridCell(lat, lng));
+      });
+    }
+
+    function processTacticalEvents() {
+      const now = Date.now();
+      activeSmokes = sectorEvents.filter(e => e.type === 'smoke' && e.expiresAt > now);
+
+      if (myState.lat === null || myState.lng === null) return;
+      for (const e of sectorEvents) {
+        if (e.type !== 'flash') continue;
+        if (processedFlashIds.has(e.id)) continue;
+        if (now - (e.createdAt || 0) > 6000) {
+          processedFlashIds.add(e.id);
+          continue;
+        }
+        processedFlashIds.add(e.id);
+        const dist = calcDistanceMeters(myState.lat, myState.lng, e.lat, e.lng);
+        if (dist <= (e.radius || FLASH_RADIUS_METERS)) {
+          triggerFlashblind(e.throwerName || '戰場');
+        }
+      }
+    }
+
+    function triggerFlashblind(throwerName) {
+      myState.blindUntil = Date.now() + FLASH_BLIND_MS;
+      playSound('flashbang');
+      if (navigator.vibrate) navigator.vibrate([220, 80, 220]);
+      showCombatToast(`⚡ 受到 ${throwerName} 閃光彈致盲！`, 'amber');
+    }
+
+    function recomputeBattlefield() {
+      const now = Date.now();
+      activeSmokes = sectorEvents.filter(e => e.type === 'smoke' && e.expiresAt > now);
+
+      if (myState.lat === null || myState.lng === null) {
+        nearbyPlayers = [];
+        nearbyMedkits = [];
+        isInsideSmoke = false;
+        nearbyCountText.textContent = '0';
+        medkitCountText.textContent = '0';
+        return;
+      }
+
+      isInsideSmoke = activeSmokes.some(s => calcDistanceMeters(myState.lat, myState.lng, s.lat, s.lng) <= (s.radius || SMOKE_RADIUS_METERS));
+      smokeScreenOverlay.classList.toggle('hidden', !isInsideSmoke);
+
+      const enemies = [];
+      for (const p of sectorPlayers) {
+        if (p.online === false) continue;
+        if (typeof p.lastSeen !== 'number' || (now - p.lastSeen) > HEARTBEAT_TIMEOUT_MS) continue;
+        if ((p.respawnAt && p.respawnAt > now) || (typeof p.hp === 'number' && p.hp <= 0)) continue;
+        if (typeof p.lat !== 'number' || typeof p.lng !== 'number') continue;
+        const dist = calcDistanceMeters(myState.lat, myState.lng, p.lat, p.lng);
+        if (dist <= RADAR_MAX_METERS) {
+          enemies.push({ ...p, distance: dist, bearing: calcBearingDegrees(myState.lat, myState.lng, p.lat, p.lng) });
+        }
+      }
+      enemies.sort((a, b) => a.distance - b.distance);
+      nearbyPlayers = enemies;
+      nearbyCountText.textContent = String(nearbyPlayers.length);
+
+      const kits = [];
+      for (const m of sectorMedkits) {
+        if (m.claimed || (m.expiresAt && m.expiresAt <= now)) continue;
+        if (typeof m.lat !== 'number' || typeof m.lng !== 'number') continue;
+        const dist = calcDistanceMeters(myState.lat, myState.lng, m.lat, m.lng);
+        if (dist <= RADAR_MAX_METERS) {
+          kits.push({ ...m, distance: dist, bearing: calcBearingDegrees(myState.lat, myState.lng, m.lat, m.lng) });
+        }
+      }
+      kits.sort((a, b) => a.distance - b.distance);
+      nearbyMedkits = kits;
+      medkitCountText.textContent = String(nearbyMedkits.length);
+    }
+
+    // ==================== 三合一感測器授權實作 ====================
+    function setPermBadge(el, ok, text) {
+      el.textContent = text;
+      el.className = ok
+        ? 'px-2 py-0.5 rounded bg-emerald-950 border border-emerald-400/60 text-emerald-300 text-[10px] font-bold'
+        : 'px-2 py-0.5 rounded bg-amber-950 border border-amber-400/60 text-amber-300 text-[10px] font-bold';
+    }
+
+    async function requestCameraPermission() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setPermBadge(permCamBadge, false, '不支援');
+        return;
+      }
+      try {
+        stopCamera();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        cameraStream = stream;
+        cameraVideo.srcObject = stream;
+        await cameraVideo.play().catch(() => {});
+        cameraVideo.classList.remove('hidden');
+        cameraFallback.classList.add('hidden');
+        permState.cam = true;
+        setPermBadge(permCamBadge, true, '已授權');
+      } catch (err) {
+        console.warn('相機授權失敗:', err);
+        cameraVideo.classList.add('hidden');
+        cameraFallback.classList.remove('hidden');
+        setPermBadge(permCamBadge, false, '未授權');
+      }
+    }
+
+    function stopCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = null;
+      }
+      cameraVideo.srcObject = null;
+    }
+
+    function requestGpsPermission() {
+      if (!navigator.geolocation) {
+        setPermBadge(permGpsBadge, false, '不支援');
+        hudGpsAcc.textContent = '不支援 GPS';
+        return;
+      }
+      if (geoWatchId !== null) navigator.geolocation.clearWatch(geoWatchId);
+      setPermBadge(permGpsBadge, false, '定位中...');
+
+      geoWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const acc = Math.round(pos.coords.accuracy || 0);
+          const cell = computeGridCell(lat, lng);
+          const cellChanged = cell !== myState.gridCell;
+
+          myState.lat = lat;
+          myState.lng = lng;
+          myState.accuracy = acc;
+          myState.gridCell = cell;
+          permState.gps = true;
+
+          setPermBadge(permGpsBadge, true, `已鎖定 ±${acc}m`);
+          hudGpsAcc.textContent = `GPS ±${acc}m`;
+          drawerGpsStatus.textContent = `已鎖定 (±${acc}m)`;
+          drawerCoords.textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+
+          if (cellChanged) subscribeGridSectors(lat, lng);
+          fetchOsmBuildings(lat, lng);
+          recomputeBattlefield();
+          syncMyStateToCloud(true);
+        },
+        (err) => {
+          console.warn('GPS 錯誤:', err);
+          const errLabel = err.code === 1 ? '權限被拒' : err.code === 2 ? '無 GPS 訊號' : '定位逾時';
+          setPermBadge(permGpsBadge, false, errLabel);
+          hudGpsAcc.textContent = `GPS ${errLabel}`;
+          drawerGpsStatus.textContent = errLabel;
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 }
+      );
+    }
+
+    // 計算直立手持手機的 3D 傾角補償方位角（解決手機豎直瞄準時羅盤不動或亂跳問題）
+    function computeTiltCompensatedHeading(alphaDeg, betaDeg, gammaDeg) {
+      const a = toRad(alphaDeg);
+      const b = toRad(betaDeg);
+      const g = toRad(gammaDeg);
+      const cA = Math.cos(a), sA = Math.sin(a);
+      const cB = Math.cos(b), sB = Math.sin(b);
+      const cG = Math.cos(g), sG = Math.sin(g);
+
+      const rA = -cA * sG - sA * sB * cG;
+      const rB = -sA * sG + cA * sB * cG;
+      const rC = -cB * cG;
+      if (Math.abs(rA) < 1e-6 && Math.abs(rB) < 1e-6) return normalizeAngle(360 - alphaDeg);
+
+      let heading = Math.atan(rA / rB);
+      if (rB < 0) heading += Math.PI;
+      else if (rA < 0) heading += 2 * Math.PI;
+      if (rC > 0.99) return normalizeAngle(360 - alphaDeg);
+      return normalizeAngle(toDeg(heading));
+    }
+
+    function bindOrientationListeners() {
+      if (orientationBound) return;
+      orientationBound = true;
+
+      const handleOrientation = (e, isAbsoluteEvent) => {
+        const now = Date.now();
+        if (!isAbsoluteEvent && (now - lastAbsoluteOrientationAt) < 1200) return;
+
+        let heading = null;
+        if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+          heading = e.webkitCompassHeading;
+        } else if (typeof e.alpha === 'number' && !isNaN(e.alpha)) {
+          if (isAbsoluteEvent || e.absolute === true) {
+            lastAbsoluteOrientationAt = now;
+          }
+          if (typeof e.beta === 'number' && typeof e.gamma === 'number' && !isNaN(e.beta) && !isNaN(e.gamma)) {
+            heading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
+          } else {
+            heading = (360 - e.alpha) % 360;
+          }
+        }
+
+        if (heading !== null && !isNaN(heading)) {
+          myState.rawHeading = normalizeAngle(heading);
+          permState.gyro = true;
+          setPermBadge(permGyroBadge, true, '已授權');
+        }
+
+        if (typeof e.beta === 'number' && !isNaN(e.beta)) {
+          myState.pitchDeg = Math.round(e.beta - 90);
+          drawerPitchVal.textContent = `${myState.pitchDeg > 0 ? '+' : ''}${myState.pitchDeg}°`;
+        }
+      };
+
       window.addEventListener('deviceorientationabsolute', (e) => handleOrientation(e, true), true);
       window.addEventListener('deviceorientation', (e) => handleOrientation(e, false), true);
     }
 
     async function requestGyroPermission() {
-// ... existing code ... -->
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === 'granted') {
+            bindOrientationListeners();
+            permState.gyro = true;
+            setPermBadge(permGyroBadge, true, '已授權');
+          } else {
+            setPermBadge(permGyroBadge, false, '權限被拒');
+          }
+        } catch (err) {
+          console.warn('陀螺儀授權失敗:', err);
+          setPermBadge(permGyroBadge, false, '需點擊授權');
+        }
+      } else {
+        bindOrientationListeners();
+        permState.gyro = true;
+        setPermBadge(permGyroBadge, true, '已啟用');
+      }
+    }
+
+    reqCamBtn.addEventListener('click', requestCameraPermission);
+    reqGpsBtn.addEventListener('click', requestGpsPermission);
+    reqGyroBtn.addEventListener('click', requestGyroPermission);
+    retryCameraInlineBtn.addEventListener('click', requestCameraPermission);
+
     // ==================== 登入流程（含 Apple 登入與 1 小時單一認證鎖定） ====================
     async function loginAndProceed(mode) {
-      // 檢查本機 1 小時認證方式鎖定
       const activeLock = getDeviceAuthLock();
       if (activeLock && activeLock.method !== mode) {
         const remainStr = formatMMSS(activeLock.lockedUntil - Date.now());
@@ -964,7 +1876,7 @@
           } catch (authErr) {
             console.warn('第三方或雲端驗證受限:', authErr);
             if (mode === 'google' || mode === 'apple') {
-              loginStatus.textContent = `⚠️ ${AUTH_LABELS[mode]} 登入未完成（請確認已在 Firebase 後台啟用該登入方式並允許彈窗）。`;
+              loginStatus.textContent = `⚠️ ${AUTH_LABELS[mode]} 登入未完成（請確認 Firebase 已啟用該登入方式並允許彈窗）。`;
               return;
             }
             firebaseReady = false;
@@ -977,7 +1889,6 @@
             drawerSyncStatus.textContent = '本機模式 (尚未綁定 Firebase)';
           }
         } else {
-          // 尚未綁定 Firebase 時，仍於本機套用 1 小時認證方式鎖定以便測試
           myState.uid = `offline-${mode}-` + Math.random().toString(36).slice(2, 8);
           myState.authMethod = mode;
           myState.callsign = defaultName;
@@ -991,7 +1902,6 @@
         loginScreen.classList.add('hidden');
         permissionScreen.classList.remove('hidden');
 
-        // 啟動監聽與心跳
         startListeningSelf();
         await syncMyStateToCloud(true);
         if (heartbeatTimer) clearInterval(heartbeatTimer);
@@ -1012,20 +1922,572 @@
     anonLoginBtn.addEventListener('click', () => loginAndProceed('anon'));
     googleLoginBtn.addEventListener('click', () => loginAndProceed('google'));
     appleLoginBtn.addEventListener('click', () => loginAndProceed('apple'));
-// ... existing code ... -->
+
+    enterBattleBtn.addEventListener('click', () => {
+      permissionScreen.classList.add('hidden');
+      gameContainer.classList.remove('hidden');
+      if (!permState.cam) cameraFallback.classList.remove('hidden');
+      if (!permState.gyro) bindOrientationListeners();
+      updateHUD();
+      showCombatToast(`已進入全球戰場，代號：${myState.callsign}`, 'emerald');
+    });
+
+    window.addEventListener('beforeunload', () => {
+      if (firebaseReady && currentUser && myState.uid) {
+        updateDoc(docPlayer(myState.uid), { online: false }).catch(() => {});
+      }
+    });
+
+    // ==================== 狀態判斷與 HUD 更新 ====================
+    function isPlayerDead() { return myState.respawnAt > Date.now() || myState.hp <= 0; }
+    function isShieldLocked() { return myState.shieldLockUntil > Date.now(); }
+
+    function updateHUD() {
+      const now = Date.now();
+
+      if (myState.respawnAt > 0 && now >= myState.respawnAt) {
+        myState.respawnAt = 0;
+        myState.hp = MAX_HP;
+        showCombatToast('復活完成！生命值恢復至 100%', 'emerald');
+        syncMyStateToCloud(true);
+      }
+
+      const dead = isPlayerDead();
+      const locked = isShieldLocked();
+      if ((dead || locked) && myState.shieldActive) {
+        myState.shieldActive = false;
+        syncMyStateToCloud(true);
+      }
+
       hudCallsign.textContent = myState.callsign;
       hudPoints.textContent = String(myState.points);
       hudKills.textContent = String(myState.kills);
       hudDeaths.textContent = String(myState.deaths);
       hudHpText.textContent = `${myState.hp}`;
-// ... existing code ... -->
+      hudHpBar.style.width = `${Math.max(0, (myState.hp / MAX_HP) * 100)}%`;
+
+      if (myState.hp > 50) {
+        hudHpBar.className = 'h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-200';
+        hudHpText.className = 'text-[11px] font-hud font-bold text-emerald-400 shrink-0';
+      } else if (myState.hp > 25) {
+        hudHpBar.className = 'h-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-all duration-200';
+        hudHpText.className = 'text-[11px] font-hud font-bold text-amber-400 shrink-0';
+      } else {
+        hudHpBar.className = 'h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-200';
+        hudHpText.className = 'text-[11px] font-hud font-bold text-red-400 shrink-0';
+      }
+
+      shieldOverlay.classList.toggle('hidden', !myState.shieldActive);
+
+      if (dead) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-red-500 shrink-0';
+        shieldToggleBtn.disabled = true;
+        shieldToggleBtn.className = 'shield-btn-off opacity-50 border-2 rounded-2xl px-3 py-2.5 min-w-[122px] flex items-center gap-2 text-left';
+        shieldBtnTitle.textContent = '保護裝置';
+        shieldBtnSub.textContent = '已停用';
+        shieldHint.textContent = '陣亡中';
+      } else if (locked) {
+        const remainStr = formatMMSS(myState.shieldLockUntil - now);
+        statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        shieldToggleBtn.disabled = true;
+        shieldToggleBtn.className = 'shield-btn-locked border-2 rounded-2xl px-3 py-2.5 min-w-[122px] flex items-center gap-2 text-left';
+        shieldBtnTitle.textContent = '保護鎖定';
+        shieldBtnSub.textContent = remainStr;
+        shieldHint.textContent = `冷卻 ${remainStr}`;
+      } else if (myState.shieldActive) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0';
+        shieldToggleBtn.disabled = false;
+        shieldToggleBtn.className = 'shield-btn-on border-2 rounded-2xl px-3 py-2.5 min-w-[122px] flex items-center gap-2 text-left transition active:scale-95';
+        shieldBtnTitle.textContent = '保護裝置';
+        shieldBtnSub.textContent = '運作中';
+        shieldHint.textContent = '免疫傷害';
+      } else {
+        statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+        shieldToggleBtn.disabled = false;
+        shieldToggleBtn.className = 'shield-btn-off border-2 rounded-2xl px-3 py-2.5 min-w-[122px] flex items-center gap-2 text-left transition active:scale-95';
+        shieldBtnTitle.textContent = '保護裝置';
+        shieldBtnSub.textContent = '已關閉';
+        shieldHint.textContent = '保護就緒';
+      }
+
+      const smokeRemain = myState.smokeCdUntil - now;
+      if (dead || smokeRemain > 0) {
+        smokeBtn.disabled = true;
+        smokeBtn.classList.add('opacity-50');
+        smokeBtnSub.textContent = dead ? '停用' : formatMMSS(smokeRemain);
+        smokeBtnSub.className = 'text-[9px] font-hud font-bold text-slate-400 mt-1';
+      } else {
+        smokeBtn.disabled = false;
+        smokeBtn.classList.remove('opacity-50');
+        smokeBtnSub.textContent = '煙霧';
+        smokeBtnSub.className = 'text-[9px] font-hud font-bold text-emerald-300 mt-1';
+      }
+
+      const flashRemain = myState.flashCdUntil - now;
+      if (dead || flashRemain > 0) {
+        flashBtn.disabled = true;
+        flashBtn.classList.add('opacity-50');
+        flashBtnSub.textContent = dead ? '停用' : formatMMSS(flashRemain);
+        flashBtnSub.className = 'text-[9px] font-hud font-bold text-slate-400 mt-1';
+      } else {
+        flashBtn.disabled = false;
+        flashBtn.classList.remove('opacity-50');
+        flashBtnSub.textContent = '閃光';
+        flashBtnSub.className = 'text-[9px] font-hud font-bold text-amber-300 mt-1';
+      }
+
+      fireBtn.disabled = dead || myState.shieldActive;
+      fireLockLabel.classList.toggle('hidden', !myState.shieldActive || dead);
+
+      if (dead) {
+        kiaOverlay.classList.remove('hidden');
+        kiaCountdown.textContent = formatMMSS(Math.max(0, myState.respawnAt - now));
+      } else {
+        kiaOverlay.classList.add('hidden');
+      }
+
+      if (isOpticalBlocked) {
+        hudLosBadge.textContent = '⚠️ 近距遮蔽';
+        hudLosBadge.className = 'px-1.5 py-0.5 rounded bg-red-950/90 border border-red-400/60 text-red-300 font-bold truncate';
+      } else if (isInsideSmoke) {
+        hudLosBadge.textContent = '☁️ 濃煙遮蔽';
+        hudLosBadge.className = 'px-1.5 py-0.5 rounded bg-slate-800 border border-slate-400/60 text-slate-200 font-bold truncate';
+      } else if (Math.abs(myState.pitchDeg) > 45) {
+        hudLosBadge.textContent = '⚠️ 俯仰角偏離';
+        hudLosBadge.className = 'px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/60 text-amber-300 font-bold truncate';
+      } else {
+        hudLosBadge.textContent = 'LOS 視線暢通';
+        hudLosBadge.className = 'px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 font-bold truncate';
+      }
+    }
+
+    // ==================== 保護裝置與投擲戰術道具 ====================
+    shieldToggleBtn.addEventListener('click', () => {
+      if (isPlayerDead()) return;
+      if (isShieldLocked()) {
+        playSound('block');
+        showCombatToast(`擊殺冷卻中，剩餘 ${formatMMSS(myState.shieldLockUntil - Date.now())} 才能開啟保護`, 'amber');
+        return;
+      }
+      myState.shieldActive = !myState.shieldActive;
+      if (myState.shieldActive) {
+        playSound('shieldOn');
+        showCombatToast('保護裝置已開啟：免疫傷害，武器鎖定', 'cyan');
+      } else {
+        showCombatToast('保護裝置已關閉：武器解除鎖定', 'emerald');
+      }
+      syncMyStateToCloud(true);
+      updateHUD();
+    });
+
+    async function throwTacticalItem(type) {
+      if (isPlayerDead()) return;
+      const now = Date.now();
+      if (type === 'smoke' && myState.smokeCdUntil > now) return;
+      if (type === 'flash' && myState.flashCdUntil > now) return;
+
+      const heading = getHeading();
+      const throwDist = type === 'smoke' ? 20 : 25;
+      const hasGps = myState.lat !== null && myState.lng !== null;
+      const targetPos = hasGps ? projectDestination(myState.lat, myState.lng, heading, throwDist) : null;
+      const targetGrid = targetPos ? computeGridCell(targetPos.lat, targetPos.lng) : 'local';
+
+      if (type === 'smoke') {
+        myState.smokeCdUntil = now + THROWABLE_CD_MS;
+        playSound('smoke');
+        showCombatToast(`☁️ 已投擲煙霧彈（前方 ${throwDist}m，遮蔽 25 秒）`, 'slate');
+      } else {
+        myState.flashCdUntil = now + THROWABLE_CD_MS;
+        playSound('flashbang');
+        showCombatToast(`⚡ 已投擲閃光彈（前方 ${throwDist}m，半徑 35m 致盲）`, 'amber');
+      }
+
+      const eventPayload = {
+        id: `local_${type}_${now}`,
+        type,
+        throwerUid: myState.uid,
+        throwerName: myState.callsign,
+        lat: targetPos ? targetPos.lat : 0,
+        lng: targetPos ? targetPos.lng : 0,
+        gridCell: targetGrid,
+        radius: type === 'smoke' ? SMOKE_RADIUS_METERS : FLASH_RADIUS_METERS,
+        createdAt: now,
+        expiresAt: now + (type === 'smoke' ? SMOKE_DURATION_MS : 6000)
+      };
+
+      if (firebaseReady && currentUser && targetPos) {
+        try {
+          await addDoc(colEvents(), eventPayload);
+        } catch (err) {
+          console.error('投擲同步失敗:', err);
+        }
+      } else {
+        sectorEvents.push(eventPayload);
+        recomputeBattlefield();
+      }
+      syncMyStateToCloud(true);
+      updateHUD();
+    }
+
+    smokeBtn.addEventListener('click', () => throwTacticalItem('smoke'));
+    flashBtn.addEventListener('click', () => throwTacticalItem('flash'));
+
+    // ==================== 羅盤、600m 雷達、AR 投射與致盲繪製迴圈 ====================
+    function renderCompassTape(heading) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = compassTapeCanvas.clientWidth;
+      const h = compassTapeCanvas.clientHeight;
+      if (w === 0 || h === 0) return;
+      if (compassTapeCanvas.width !== w * dpr || compassTapeCanvas.height !== h * dpr) {
+        compassTapeCanvas.width = w * dpr;
+        compassTapeCanvas.height = h * dpr;
+      }
+      compassTapeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      compassTapeCtx.clearRect(0, 0, w, h);
+
+      const pxPerDeg = w / 90;
+      const centerX = w / 2;
+      compassTapeCtx.font = 'bold 9px Orbitron, sans-serif';
+      compassTapeCtx.textAlign = 'center';
+
+      for (let d = Math.floor(heading - 50); d <= Math.ceil(heading + 50); d++) {
+        if (d % 5 !== 0) continue;
+        const norm = normalizeAngle(d);
+        const x = centerX + (d - heading) * pxPerDeg;
+        const isMajor = norm % 45 === 0;
+        compassTapeCtx.strokeStyle = isMajor ? '#34d399' : 'rgba(148, 163, 184, 0.45)';
+        compassTapeCtx.lineWidth = isMajor ? 1.8 : 1;
+        compassTapeCtx.beginPath();
+        compassTapeCtx.moveTo(x, h);
+        compassTapeCtx.lineTo(x, isMajor ? h - 9 : h - 5);
+        compassTapeCtx.stroke();
+        if (isMajor) {
+          const labels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+          compassTapeCtx.fillStyle = norm === 0 ? '#f87171' : '#a7f3d0';
+          compassTapeCtx.fillText(labels[norm], x, 9);
+        }
+      }
+      hudHeadingText.textContent = `${String(Math.round(heading)).padStart(3, '0')}° ${getCardinalText(heading)}`;
+    }
+
+    function renderRadar(heading) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = radarCanvas.clientWidth;
+      const h = radarCanvas.clientHeight;
+      if (w === 0 || h === 0) return;
+      if (radarCanvas.width !== w * dpr || radarCanvas.height !== h * dpr) {
+        radarCanvas.width = w * dpr;
+        radarCanvas.height = h * dpr;
+      }
+      radarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      radarCtx.clearRect(0, 0, w, h);
+
+      const cx = w / 2, cy = h / 2;
+      const maxR = Math.min(cx, cy) - 6;
+
+      radarCtx.fillStyle = 'rgba(3, 12, 10, 0.92)';
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, maxR + 4, 0, Math.PI * 2);
+      radarCtx.fill();
+
+      const fovRad = toRad(CAMERA_HALF_FOV_DEG);
+      const grad = radarCtx.createRadialGradient(cx, cy, 2, cx, cy, maxR);
+      grad.addColorStop(0, 'rgba(16, 185, 129, 0.36)');
+      grad.addColorStop(1, 'rgba(16, 185, 129, 0.04)');
+      radarCtx.fillStyle = grad;
+      radarCtx.beginPath();
+      radarCtx.moveTo(cx, cy);
+      radarCtx.arc(cx, cy, maxR, -Math.PI / 2 - fovRad, -Math.PI / 2 + fovRad);
+      radarCtx.closePath();
+      radarCtx.fill();
+
+      radarCtx.strokeStyle = 'rgba(16, 185, 129, 0.28)';
+      radarCtx.lineWidth = 1;
+      [1 / 3, 2 / 3, 1].forEach((ratio, idx) => {
+        const r = maxR * ratio;
+        radarCtx.beginPath();
+        radarCtx.arc(cx, cy, r, 0, Math.PI * 2);
+        radarCtx.stroke();
+        radarCtx.fillStyle = 'rgba(110, 231, 183, 0.65)';
+        radarCtx.font = '8px Orbitron, sans-serif';
+        radarCtx.textAlign = 'center';
+        radarCtx.fillText(`${(idx + 1) * 200}m`, cx, cy - r + 8);
+      });
+
+      const northRad = toRad(-heading - 90);
+      radarCtx.fillStyle = '#f87171';
+      radarCtx.font = 'bold 9px Orbitron, sans-serif';
+      radarCtx.textAlign = 'center';
+      radarCtx.textBaseline = 'middle';
+      radarCtx.fillText('N', cx + Math.cos(northRad) * (maxR - 5), cy + Math.sin(northRad) * (maxR - 5));
+
+      if (myState.lat !== null && myState.lng !== null) {
+        activeSmokes.forEach(s => {
+          const dist = calcDistanceMeters(myState.lat, myState.lng, s.lat, s.lng);
+          if (dist > RADAR_MAX_METERS) return;
+          const bearing = calcBearingDegrees(myState.lat, myState.lng, s.lat, s.lng);
+          const rad = toRad(getShortestAngleDelta(bearing, heading) - 90);
+          const px = cx + Math.cos(rad) * (dist / RADAR_MAX_METERS) * maxR;
+          const py = cy + Math.sin(rad) * (dist / RADAR_MAX_METERS) * maxR;
+          radarCtx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+          radarCtx.beginPath();
+          radarCtx.arc(px, py, Math.max(5, (SMOKE_RADIUS_METERS / RADAR_MAX_METERS) * maxR), 0, Math.PI * 2);
+          radarCtx.fill();
+        });
+      }
+
+      nearbyMedkits.forEach(m => {
+        const rad = toRad(getShortestAngleDelta(m.bearing, heading) - 90);
+        const px = cx + Math.cos(rad) * Math.min(1, m.distance / RADAR_MAX_METERS) * maxR;
+        const py = cy + Math.sin(rad) * Math.min(1, m.distance / RADAR_MAX_METERS) * maxR;
+        radarCtx.fillStyle = '#10b981';
+        radarCtx.font = 'bold 10px sans-serif';
+        radarCtx.textAlign = 'center';
+        radarCtx.textBaseline = 'middle';
+        radarCtx.fillText('✚', px, py);
+      });
+
+      nearbyPlayers.forEach(p => {
+        const rad = toRad(getShortestAngleDelta(p.bearing, heading) - 90);
+        const px = cx + Math.cos(rad) * Math.min(1, p.distance / RADAR_MAX_METERS) * maxR;
+        const py = cy + Math.sin(rad) * Math.min(1, p.distance / RADAR_MAX_METERS) * maxR;
+        radarCtx.beginPath();
+        radarCtx.arc(px, py, 4, 0, Math.PI * 2);
+        radarCtx.fillStyle = p.shieldActive ? '#22d3ee' : '#ef4444';
+        radarCtx.fill();
+        radarCtx.strokeStyle = 'rgba(255,255,255,0.85)';
+        radarCtx.lineWidth = 1;
+        radarCtx.stroke();
+      });
+
+      radarCtx.fillStyle = '#34d399';
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+      radarCtx.fill();
+    }
+
+    function renderArLayer(heading) {
+      arTargetsLayer.innerHTML = '';
+      let bestEnemy = null;
+      let bestEnemyAngle = LOCK_ON_HALF_ANGLE_DEG + 1;
+      let bestMedkit = null;
+      let bestMedkitAngle = LOCK_ON_HALF_ANGLE_DEG + 1;
+
+      nearbyMedkits.forEach(m => {
+        const deltaDeg = getShortestAngleDelta(m.bearing, heading);
+        if (Math.abs(deltaDeg) > CAMERA_HALF_FOV_DEG) return;
+        const screenX = 50 + (deltaDeg / CAMERA_HALF_FOV_DEG) * 50;
+        const distRatio = Math.min(1, m.distance / RADAR_MAX_METERS);
+        const screenY = 53 - distRatio * 6;
+        const scale = Math.max(0.72, 1.15 - distRatio * 0.42);
+        const shootable = m.distance <= MEDKIT_SHOOT_RANGE_M;
+        const inLock = shootable && Math.abs(deltaDeg) <= LOCK_ON_HALF_ANGLE_DEG;
+
+        if (inLock && Math.abs(deltaDeg) < bestMedkitAngle) {
+          bestMedkitAngle = Math.abs(deltaDeg);
+          bestMedkit = m;
+        }
+
+        const el = document.createElement('div');
+        el.className = 'absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center';
+        el.style.left = `${screenX}%`;
+        el.style.top = `${screenY}%`;
+        el.style.transform = `translate(-50%, -50%) scale(${scale})`;
+        el.innerHTML = `
+          <div class="px-2 py-0.5 rounded text-[10px] font-bold mb-1 whitespace-nowrap ${
+            shootable ? 'bg-emerald-950/95 text-emerald-200 border border-emerald-400' : 'bg-slate-950/80 text-slate-300 border border-emerald-700/60'
+          }">
+            ✚ 醫療包 <span class="font-hud text-amber-300 ml-1">${Math.round(m.distance)}m</span>
+          </div>
+          <div class="w-14 h-14 rounded-2xl border-2 ${
+            inLock ? 'border-emerald-300 bg-emerald-500/30 shadow-[0_0_24px_rgba(16,185,129,0.9)]' : 'border-emerald-500/80 bg-emerald-500/15'
+          } flex items-center justify-center text-2xl font-black text-emerald-300">
+            ✚
+          </div>
+          ${shootable ? '<div class="mt-1 px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[9px] font-black">射擊回血 +30%</div>' : ''}
+        `;
+        arTargetsLayer.appendChild(el);
+      });
+
+      nearbyPlayers.forEach(p => {
+        const deltaDeg = getShortestAngleDelta(p.bearing, heading);
+        if (Math.abs(deltaDeg) > CAMERA_HALF_FOV_DEG) return;
+        const screenX = 50 + (deltaDeg / CAMERA_HALF_FOV_DEG) * 50;
+        const distRatio = Math.min(1, p.distance / RADAR_MAX_METERS);
+        const screenY = 50 - distRatio * 6;
+        const scale = Math.max(0.75, 1.15 - distRatio * 0.4);
+        const inLock = Math.abs(deltaDeg) <= LOCK_ON_HALF_ANGLE_DEG;
+
+        if (inLock && Math.abs(deltaDeg) < bestEnemyAngle) {
+          bestEnemyAngle = Math.abs(deltaDeg);
+          bestEnemy = p;
+        }
+
+        const hpPct = Math.max(0, Math.min(100, ((p.hp ?? MAX_HP) / MAX_HP) * 100));
+        const boxCls = p.shieldActive
+          ? 'border-cyan-400 bg-cyan-500/15 shadow-[0_0_18px_rgba(34,211,238,0.6)]'
+          : inLock
+            ? 'border-red-500 bg-red-500/20 shadow-[0_0_24px_rgba(239,68,68,0.85)]'
+            : 'border-emerald-400/80 bg-emerald-500/10';
+
+        const el = document.createElement('div');
+        el.className = 'absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center';
+        el.style.left = `${screenX}%`;
+        el.style.top = `${screenY}%`;
+        el.style.transform = `translate(-50%, -50%) scale(${scale})`;
+        el.innerHTML = `
+          <div class="px-2 py-0.5 rounded text-[11px] font-bold mb-1 whitespace-nowrap ${
+            p.shieldActive ? 'bg-cyan-950/90 text-cyan-200 border border-cyan-400/70' : 'bg-slate-950/85 text-white border border-red-400/60'
+          }">
+            ${escapeHtml(p.callsign || '未知')} <span class="font-hud text-[10px] text-amber-300 ml-1">${Math.round(p.distance)}m</span>
+          </div>
+          <div class="w-20 h-1.5 rounded-full bg-slate-950/90 border border-slate-700 overflow-hidden mb-1.5">
+            <div class="h-full ${p.shieldActive ? 'bg-cyan-400' : 'bg-red-500'}" style="width:${hpPct}%"></div>
+          </div>
+          <div class="relative w-20 h-20 rounded-xl border-2 ${boxCls} flex items-center justify-center">
+            <div class="w-2.5 h-2.5 rounded-full ${p.shieldActive ? 'bg-cyan-300' : 'bg-red-500'}"></div>
+            ${p.shieldActive ? '<div class="absolute -bottom-2.5 px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950 text-[9px] font-black">[保護中]</div>' : ''}
+          </div>
+        `;
+        arTargetsLayer.appendChild(el);
+      });
+
+      lockedEnemy = bestEnemy;
+      lockedMedkit = bestMedkit;
+      lockedEnemyLosStatus = lockedEnemy ? evaluateTargetLOS(lockedEnemy) : { clear: true, reason: '' };
+
+      fireBtn.classList.remove('locked-on', 'medkit-lock');
+      losWarnBanner.classList.add('hidden');
+      lockOnBanner.classList.add('hidden');
+      lockTargetSub.classList.add('hidden');
+      crosshairSvg.classList.remove('text-red-500', 'text-amber-400', 'text-emerald-300');
+      crosshairSvg.classList.add('text-emerald-400/90');
+
+      if (!myState.shieldActive && !isPlayerDead()) {
+        if (lockedEnemy && !lockedEnemy.shieldActive) {
+          if (!lockedEnemyLosStatus.clear) {
+            crosshairSvg.classList.replace('text-emerald-400/90', 'text-amber-400');
+            losWarnBanner.textContent = `⚠️ ${lockedEnemyLosStatus.reason}`;
+            losWarnBanner.classList.remove('hidden');
+            lockTargetSub.textContent = `${lockedEnemy.callsign} • 無法擊穿障礙`;
+            lockTargetSub.classList.remove('hidden');
+          } else {
+            crosshairSvg.classList.replace('text-emerald-400/90', 'text-red-500');
+            lockOnBanner.textContent = 'LOCK ON 鎖定對手';
+            lockOnBanner.classList.remove('hidden');
+            lockTargetSub.textContent = `${lockedEnemy.callsign} • ${Math.round(lockedEnemy.distance)}m`;
+            lockTargetSub.classList.remove('hidden');
+            fireBtn.classList.add('locked-on');
+          }
+        } else if (lockedMedkit) {
+          crosshairSvg.classList.replace('text-emerald-400/90', 'text-emerald-300');
+          lockOnBanner.textContent = '✚ 鎖定醫療包 (+30% HP)';
+          lockOnBanner.classList.remove('hidden');
+          lockTargetSub.textContent = `距離 ${Math.round(lockedMedkit.distance)}m • 開火即可回血`;
+          lockTargetSub.classList.remove('hidden');
+          fireBtn.classList.add('medkit-lock');
+        }
+      }
+    }
+
+    function updateFlashOverlay() {
+      const remain = myState.blindUntil - Date.now();
+      if (remain > 0) {
+        flashblindOverlay.style.opacity = String(Math.min(1, remain / 1800));
+      } else {
+        flashblindOverlay.style.opacity = '0';
+      }
+    }
+
+    function animationLoop() {
+      if (!gameContainer.classList.contains('hidden')) {
+        const diff = getShortestAngleDelta(myState.rawHeading, myState.smoothedHeading);
+        myState.smoothedHeading = normalizeAngle(myState.smoothedHeading + diff * 0.28);
+
+        const heading = getHeading();
+        renderCompassTape(heading);
+        renderRadar(heading);
+        renderArLayer(heading);
+        updateFlashOverlay();
+      }
+      requestAnimationFrame(animationLoop);
+    }
+
+    // ==================== 開火系統（射擊敵人 / 50m 內射擊醫療包回血） ====================
+    async function attemptFire() {
+      if (isFiringCooldown) return;
+      if (isPlayerDead()) { showCombatToast('陣亡狀態下無法開火', 'red'); return; }
+      if (myState.shieldActive) { playSound('block'); showCombatToast('保護裝置開啟中，武器已鎖定！', 'cyan'); return; }
+
+      isFiringCooldown = true;
+      setTimeout(() => { isFiringCooldown = false; }, 260);
+
+      playSound('shoot');
+      muzzleFlash.classList.add('fire');
+      crosshair.classList.remove('crosshair-recoil');
+      void crosshair.offsetWidth;
+      crosshair.classList.add('crosshair-recoil');
+      setTimeout(() => muzzleFlash.classList.remove('fire'), 70);
+      if (navigator.vibrate) navigator.vibrate(45);
+
+      if (lockedMedkit && (!lockedEnemy || lockedEnemy.shieldActive || !lockedEnemyLosStatus.clear)) {
+        if (myState.hp >= MAX_HP) {
+          showCombatToast('生命值已滿，無須消耗此醫療包', 'emerald');
+          return;
+        }
+        const kit = lockedMedkit;
+        const healAmt = Math.min(MEDKIT_HEAL_AMOUNT, MAX_HP - myState.hp);
+        myState.hp = Math.min(MAX_HP, myState.hp + MEDKIT_HEAL_AMOUNT);
+        playSound('heal');
+        healVignette.classList.add('active');
+        setTimeout(() => healVignette.classList.remove('active'), 320);
+
+        if (firebaseReady && currentUser) {
+          updateDoc(docMedkit(kit.id), { claimed: true, claimedBy: myState.uid, claimedAt: Date.now() }).catch(() => {});
+        } else {
+          kit.claimed = true;
+          recomputeBattlefield();
+        }
+        syncMyStateToCloud(true);
+        updateHUD();
+        showCombatToast(`✚ 擊中醫療包！回復 +${healAmt}% 血量（目前 ${myState.hp} HP）`, 'emerald');
+        return;
+      }
+
+      if (!lockedEnemy) {
+        showCombatToast('前方無目標物', 'amber');
+        return;
+      }
+
+      if (lockedEnemy.shieldActive) {
+        playSound('block');
+        showCombatToast(`${lockedEnemy.callsign} [保護中]，無法造成傷害！`, 'cyan');
+        return;
+      }
+
+      const losCheck = evaluateTargetLOS(lockedEnemy);
+      if (!losCheck.clear) {
+        playSound('block');
+        showCombatToast(`⛔ 射擊無效：${losCheck.reason}`, 'amber');
+        return;
+      }
+
+      hitMarker.classList.add('show');
+      setTimeout(() => hitMarker.classList.remove('show'), 150);
+
+      const now = Date.now();
+      const target = lockedEnemy;
+      const newHp = Math.max(0, (typeof target.hp === 'number' ? target.hp : MAX_HP) - DAMAGE_PER_SHOT);
+
+      if (!firebaseReady || !currentUser) return;
+
       try {
         if (newHp <= 0) {
           playSound('kill');
           myState.kills += 1;
-          myState.points += 1; // 擊殺 1 人獲得 1 點積分
+          myState.points += 1;
           myState.shieldActive = false;
-          myState.shieldLockUntil = now + SHIELD_LOCK_MS; // 擊殺後 5 分鐘內無法開啟保護
+          myState.shieldLockUntil = now + SHIELD_LOCK_MS;
 
           await Promise.all([
             updateDoc(docPlayer(target.uid), {
@@ -1041,7 +2503,25 @@
           showCombatToast(`擊殺 ${target.callsign}！積分 +1（目前 ${myState.points} 分），保護鎖定 5 分鐘`, 'amber');
           updateHUD();
         } else {
-// ... existing code ... -->
+          playSound('hit');
+          await updateDoc(docPlayer(target.uid), {
+            hp: newHp,
+            lastHitBy: myState.callsign,
+            lastHitAt: now
+          });
+          showCombatToast(`命中 ${target.callsign} (-${DAMAGE_PER_SHOT} HP)`, 'emerald');
+        }
+      } catch (err) {
+        console.error('傳送傷害失敗:', err);
+        showCombatToast('網路延遲，傷害傳送失敗', 'red');
+      }
+    }
+
+    fireBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      attemptFire();
+    });
+
     // ==================== 全球積分排名 (Global Leaderboard) ====================
     async function loadGlobalLeaderboard() {
       leaderboardList.innerHTML = '<div class="text-center text-xs text-slate-400 py-8">正在讀取全球排名...</div>';
@@ -1050,7 +2530,6 @@
       let records = [];
       if (firebaseReady && currentUser) {
         try {
-          // 依規則僅使用簡單 collection 查詢，於前端記憶體排序
           const snap = await getDocs(colPlayers());
           snap.forEach((docSnap) => {
             const d = docSnap.data();
@@ -1072,7 +2551,6 @@
         leaderboardSyncHint.textContent = '本機模式（綁定 Firebase 後顯示全球玩家）';
       }
 
-      // 確保自身紀錄存在並為最新分數
       const selfIdx = records.findIndex(r => r.uid === myState.uid);
       const selfRecord = {
         uid: myState.uid,
@@ -1084,7 +2562,6 @@
       if (selfIdx >= 0) records[selfIdx] = selfRecord;
       else records.push(selfRecord);
 
-      // 依積分高至低排序（同分比擊殺數、再比少陣亡）
       records.sort((a, b) => (b.points - a.points) || (b.kills - a.kills) || (a.deaths - b.deaths));
 
       const myRank = records.findIndex(r => r.uid === myState.uid) + 1;
@@ -1124,7 +2601,45 @@
 
     // ==================== 設定抽屜與登出 ====================
     openSettingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
-// ... existing code ... -->
+    kiaOpenSettingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+    closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+
+    compassOffsetSlider.addEventListener('input', (e) => {
+      myState.compassOffset = Number(e.target.value);
+      compassOffsetVal.textContent = `${myState.compassOffset > 0 ? '+' : ''}${myState.compassOffset}°`;
+    });
+
+    resetCompassOffsetBtn.addEventListener('click', () => {
+      myState.compassOffset = 0;
+      compassOffsetSlider.value = '0';
+      compassOffsetVal.textContent = '0°';
+    });
+
+    drawerReauthBtn.addEventListener('click', () => {
+      settingsModal.classList.add('hidden');
+      gameContainer.classList.add('hidden');
+      permissionScreen.classList.remove('hidden');
+    });
+
+    soundToggleBtn.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      soundStatusText.textContent = soundEnabled ? 'ON' : 'OFF';
+      soundStatusText.className = `text-[10px] font-hud ${soundEnabled ? 'text-emerald-400' : 'text-slate-500'}`;
+    });
+
+    logoutBtn.addEventListener('click', async () => {
+      settingsModal.classList.add('hidden');
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (geoWatchId !== null) navigator.geolocation.clearWatch(geoWatchId);
+      if (unsubSelf) { unsubSelf(); unsubSelf = null; }
+      if (unsubPlayers) { unsubPlayers(); unsubPlayers = null; }
+      if (unsubEvents) { unsubEvents(); unsubEvents = null; }
+      if (unsubMedkits) { unsubMedkits(); unsubMedkits = null; }
+      await syncMyStateToCloud(false);
+      stopCamera();
+      if (firebaseReady && auth) { try { await signOut(auth); } catch (_) {} }
+      currentUser = null;
+      myState.gridCell = null;
       gameContainer.classList.add('hidden');
       permissionScreen.classList.add('hidden');
       loginScreen.classList.remove('hidden');
@@ -1146,6 +2661,19 @@
     // 初始化登入頁鎖定狀態
     updateLoginLockUI();
 
-    // 修正 ES Module 載入晚於 window.onload 導致雷達與 AR 畫面未啟動的問題
-// ... existing code ... -->
+    // 啟動繪製迴圈（相容 ES Module 載入時機）
+    let loopStarted = false;
+    function startMainLoop() {
+      if (loopStarted) return;
+      loopStarted = true;
+      animationLoop();
+    }
+    if (document.readyState === 'complete') {
+      startMainLoop();
+    } else {
+      window.addEventListener('load', startMainLoop);
+    }
+  </script>
+</body>
+</html>
 ```
