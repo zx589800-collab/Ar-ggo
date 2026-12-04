@@ -171,7 +171,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v2 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v2.4 · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -304,7 +304,10 @@
             <span id="losBadge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-bold">LOS 視線暢通</span>
             <span id="antiSpoofHudBadge" class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 hidden sm:inline">GPS 正常</span>
           </div>
-          <div id="headingText" class="text-white font-bold tracking-wider">000° N</div>
+          <div class="flex items-center gap-1">
+            <span id="headingText" class="text-white font-bold tracking-wider">000° N</span>
+            <span id="compassDebugTag" class="text-[9px] text-cyan-300/90 bg-slate-900/80 px-1.5 py-0.5 rounded border border-cyan-500/30">WAIT:0</span>
+          </div>
           <div id="gpsAccuracyText" class="text-amber-300">GPS 搜尋中</div>
         </div>
       </div>
@@ -487,18 +490,22 @@
               <div class="font-bold text-white">🧭 3D 羅盤與陀螺儀</div>
               <div id="sensorCompassStatus" class="text-[11px] text-slate-400">待啟動</div>
             </div>
-            <button id="reqCompassBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">授權</button>
+            <button id="reqCompassBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">重啟</button>
           </div>
 
           <div class="p-2.5 rounded-xl bg-slate-900/80 border border-cyan-500/35">
             <div class="font-bold text-cyan-300">🛡️ 反假造定位保護狀態</div>
             <div id="sensorAntiSpoofDetail" class="text-[11px] text-slate-300 mt-0.5">運作中：即時監控瞬移、異常速率與虛假定位訊號。</div>
           </div>
+
+          <div class="p-2.5 rounded-xl bg-slate-900/80 border border-amber-500/35 text-[11px] text-amber-200/90 leading-relaxed">
+            💡 若頂部計數器維持 <span class="font-hud">0</span>，請點 Chrome 網址列最左側圖示 →「權限」→ 開啟「動作感測器」，或直接在畫面上左右滑動手動轉向。
+          </div>
         </div>
 
         <div class="mt-4 pt-3 border-t border-slate-700/70 flex items-center justify-between gap-2">
           <button id="reqAllSensorsBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-black text-xs">
-            一鍵授權全部感測器
+            一鍵重啟全部感測器
           </button>
           <button id="logoutBtn" type="button" class="px-3.5 py-2.5 rounded-xl bg-red-950/80 border border-red-500/50 text-red-200 font-bold text-xs">
             登出
@@ -553,50 +560,35 @@
       updateDoc,
       addDoc,
       collection,
-      onSnapshot,
-      query,
-      where,
-      limit,
-      serverTimestamp
+      onSnapshot
     } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 
     /* ============================================================
        【GitHub Pages 獨立部署專用設定區】
        申請免費 Firebase 後，將您的 firebaseConfig 貼在下方即可啟用全球多人即時連線。
-       未填寫時會自動以本機戰術模擬模式運行，方便直接在手機測試所有 AR 功能。
        ============================================================ */
     const USER_FIREBASE_CONFIG = null;
-    /* 範例：
-    const USER_FIREBASE_CONFIG = {
-      apiKey: "AIzaSy...",
-      authDomain: "your-app.firebaseapp.com",
-      projectId: "your-app",
-      storageBucket: "your-app.appspot.com",
-      messagingSenderId: "123456789",
-      appId: "1:123456789:web:abcdef"
-    };
-    */
 
     // ==================== 遊戲常數設定 ====================
-    const MAX_WEAPON_RANGE = 150;          // 武器最遠有效射程 (m)
-    const MEDKIT_SHOOT_RANGE = 50;         // 醫療包射擊回血最遠距離 (m)
-    const MEDKIT_HEAL_AMOUNT = 30;         // 醫療包回血量 (+30%)
-    const MAX_THROW_DISTANCE = 25;         // 煙霧彈與閃光彈最遠投擲距離 (m)
-    const MIN_THROW_DISTANCE = 8;          // 俯角最近投擲距離 (m)
-    const DEFAULT_THROW_DISTANCE = 18;     // 無仰角資訊時預設投擲距離 (m)
+    const MAX_WEAPON_RANGE = 150;
+    const MEDKIT_SHOOT_RANGE = 50;
+    const MEDKIT_HEAL_AMOUNT = 30;
+    const MAX_THROW_DISTANCE = 25;
+    const MIN_THROW_DISTANCE = 8;
+    const DEFAULT_THROW_DISTANCE = 18;
 
-    const SMOKE_RADIUS = 12;               // 煙霧彈覆蓋半徑 (m)
-    const SMOKE_DURATION_MS = 35 * 1000;   // 煙霧持續 35 秒
-    const SMOKE_COOLDOWN_MS = 3 * 60 * 1000; // 3 分鐘冷卻
+    const SMOKE_RADIUS = 12;
+    const SMOKE_DURATION_MS = 35 * 1000;
+    const SMOKE_COOLDOWN_MS = 3 * 60 * 1000;
 
-    const FLASH_MAX_RADIUS = 45;           // 閃光彈最大影響半徑 (m)
-    const FLASH_FUSE_MS = 1000;            // 1 秒引信（給投擲者轉身背向的戰術時間）
-    const FLASH_COOLDOWN_MS = 3 * 60 * 1000; // 3 分鐘冷卻
+    const FLASH_MAX_RADIUS = 45;
+    const FLASH_FUSE_MS = 1000;
+    const FLASH_COOLDOWN_MS = 3 * 60 * 1000;
 
-    const SHIELD_KILL_LOCK_MS = 5 * 60 * 1000;   // 擊殺後 5 分鐘鎖定保護裝置
-    const RESPAWN_DURATION_MS = 60 * 60 * 1000;  // 陣亡後 1 小時復活
-    const AUTH_LOCK_DURATION_MS = 60 * 60 * 1000;// 同一部手機 1 小時認證方式鎖定
-    const RADAR_MAX_RANGE = 600;           // 雷達最大偵測半徑 (m)
+    const SHIELD_KILL_LOCK_MS = 5 * 60 * 1000;
+    const RESPAWN_DURATION_MS = 60 * 60 * 1000;
+    const AUTH_LOCK_DURATION_MS = 60 * 60 * 1000;
+    const RADAR_MAX_RANGE = 600;
 
     // ==================== 狀態管理 ====================
     let firebaseReady = false;
@@ -623,9 +615,9 @@
       lat: null,
       lng: null,
       accuracy: null,
-      heading: 0,          // 平滑後目前朝向 (0-359)
-      targetHeading: 0,    // 感測器原始朝向
-      pitch: 75,           // 手機直立傾角 (beta)，約 70-90 為平舉
+      heading: 0,
+      targetHeading: 0,
+      pitch: 75,
       compassActive: false,
       cameraActive: false,
       gpsActive: false,
@@ -635,7 +627,6 @@
       inGame: false
     };
 
-    // 反假造定位監控器狀態
     const antiSpoof = {
       detected: false,
       reason: "",
@@ -646,19 +637,16 @@
       watchId: null
     };
 
-    // 場上物件
     const otherPlayers = new Map();
     const activeSmokes = [];
     const activeFlashes = [];
     const activeMedkits = new Map();
     const processedFlashIds = new Set();
 
-    // 閃光致盲狀態
     let flashIntensity = 0;
     let flashHoldUntil = 0;
     let flashDecayRate = 0.25;
 
-    // 鏡頭與光學偵測
     let cameraStream = null;
     let audioCtx = null;
 
@@ -699,6 +687,7 @@
     const losBadge = document.getElementById("losBadge");
     const antiSpoofHudBadge = document.getElementById("antiSpoofHudBadge");
     const headingText = document.getElementById("headingText");
+    const compassDebugTag = document.getElementById("compassDebugTag");
     const gpsAccuracyText = document.getElementById("gpsAccuracyText");
     const nearbyEnemyCount = document.getElementById("nearbyEnemyCount");
     const nearbyMedkitCount = document.getElementById("nearbyMedkitCount");
@@ -759,15 +748,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v2 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v2.4 · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR MODE · READY";
+          serverStatusText.textContent = "LOCAL AR v2.4 · READY";
         }
       } catch (err) {
-        console.warn("Firebase 初始化降級為本機模式:", err);
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR MODE · READY";
+        serverStatusText.textContent = "LOCAL AR v2.4 · READY";
       }
     }
 
@@ -808,7 +796,6 @@
       loginErrorBox.classList.remove("hidden");
     }
 
-    // 地理計算：距離 (m)
     function getDistanceMeters(lat1, lng1, lat2, lng2) {
       const R = 6371000;
       const toRad = d => (d * Math.PI) / 180;
@@ -820,7 +807,6 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    // 地理計算：方位角 (0-360)
     function getBearingDegrees(lat1, lng1, lat2, lng2) {
       const toRad = d => (d * Math.PI) / 180;
       const toDeg = r => (r * 180) / Math.PI;
@@ -832,7 +818,6 @@
       return (toDeg(Math.atan2(y, x)) + 360) % 360;
     }
 
-    // 地理計算：從起點依方位角與距離 (m) 推出落點座標
     function projectCoordinate(lat, lng, bearingDeg, distanceM) {
       const R = 6371000;
       const brng = (bearingDeg * Math.PI) / 180;
@@ -856,40 +841,30 @@
       };
     }
 
-    // 角度差 (-180 ~ +180)
     function normalizeAngleDiff(target, current) {
-      let diff = ((target - current + 540) % 360) - 180;
-      return diff;
+      return ((target - current + 540) % 360) - 180;
     }
 
-    // 方位文字
     function getCardinalText(deg) {
       const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
       return dirs[Math.round(deg / 45) % 8];
     }
 
-    // 判斷線段 AB 是否穿過圓心 C (半徑 r) — 用於煙霧彈 LOS 遮蔽
     function segmentIntersectsSmoke(latA, lngA, latB, lngB, smokeLat, smokeLng, radiusM) {
       const dToSmoke = getDistanceMeters(latA, lngA, smokeLat, smokeLng);
       const dTargetToSmoke = getDistanceMeters(latB, lngB, smokeLat, smokeLng);
       if (dToSmoke <= radiusM || dTargetToSmoke <= radiusM) return true;
 
-      // 平面近似投影 (公尺)
       const cosLat = Math.cos((latA * Math.PI) / 180);
-      const ax = 0, ay = 0;
       const bx = (lngB - lngA) * 111320 * cosLat;
       const by = (latB - latA) * 110540;
       const cx = (smokeLng - lngA) * 111320 * cosLat;
       const cy = (smokeLat - latA) * 110540;
 
-      const abx = bx - ax, aby = by - ay;
-      const abLenSq = abx * abx + aby * aby;
+      const abLenSq = bx * bx + by * by;
       if (abLenSq < 0.001) return false;
-      const t = Math.max(0, Math.min(1, ((cx - ax) * abx + (cy - ay) * aby) / abLenSq));
-      const closestX = ax + t * abx;
-      const closestY = ay + t * aby;
-      const dist = Math.hypot(cx - closestX, cy - closestY);
-      return dist <= radiusM;
+      const t = Math.max(0, Math.min(1, (cx * bx + cy * by) / abLenSq));
+      return Math.hypot(cx - t * bx, cy - t * by) <= radiusM;
     }
 
     // ==================== Web Audio API 戰術音效 ====================
@@ -946,7 +921,6 @@
           src.connect(filter).connect(gain).connect(ctx.destination);
           src.start(now);
         } else if (type === "flash") {
-          // 爆震聲
           const osc = ctx.createOscillator();
           const g1 = ctx.createGain();
           osc.type = "sawtooth";
@@ -958,7 +932,6 @@
           osc.start(now);
           osc.stop(now + 0.36);
 
-          // 高頻耳鳴聲 (僅強影響時較長)
           if (intensity > 0.35) {
             const ringDur = 1.2 + intensity * 2.8;
             const ring = ctx.createOscillator();
@@ -1012,7 +985,6 @@
     // ==================== 本機存檔與 1 小時認證鎖定 ====================
     const STORAGE_AUTH_LOCK_KEY = "arhunt_v2_auth_lock";
     const STORAGE_PLAYER_KEY = "arhunt_v2_player_state";
-    const STORAGE_BOARD_KEY = "arhunt_v2_local_leaderboard";
 
     function getAuthLock() {
       try {
@@ -1026,12 +998,11 @@
     }
 
     function setAuthLock(method) {
-      const data = {
-        method,
-        expiresAt: Date.now() + AUTH_LOCK_DURATION_MS
-      };
       try {
-        localStorage.setItem(STORAGE_AUTH_LOCK_KEY, JSON.stringify(data));
+        localStorage.setItem(
+          STORAGE_AUTH_LOCK_KEY,
+          JSON.stringify({ method, expiresAt: Date.now() + AUTH_LOCK_DURATION_MS })
+        );
       } catch (e) {}
       refreshAuthLockUI();
     }
@@ -1055,13 +1026,11 @@
         authLockBanner.classList.add("hidden");
       }
 
-      const buttons = [
+      [
         { btn: guestLoginBtn, method: "guest" },
         { btn: googleLoginBtn, method: "google" },
         { btn: appleLoginBtn, method: "apple" }
-      ];
-
-      buttons.forEach(({ btn, method }) => {
+      ].forEach(({ btn, method }) => {
         const lockedOther = lock && lock.method !== method;
         btn.disabled = spoofBlocked || lockedOther;
       });
@@ -1105,7 +1074,7 @@
       } catch (e) {}
     }
 
-    // ==================== 反假造定位偵測系統 (Anti-Fake GPS) ====================
+    // ==================== 反假造定位偵測系統 ====================
     function updateAntiSpoofUI() {
       if (antiSpoof.detected) {
         preLoginAntiSpoofBox.className =
@@ -1140,12 +1109,9 @@
 
       if (!myState.inGame) {
         showLoginError(`無法進入遊戲：${reason}。請關閉假造定位裝置後點選「重新檢測」。`);
-      } else {
-        // 遊戲中開啟虛假定位 -> 直接判定陣亡！
-        if (Date.now() >= myState.deadUntil) {
-          playSFX("alarm");
-          triggerDeath(`反作弊系統偵測到虛假定位（${reason}），已強制判定陣亡！`);
-        }
+      } else if (Date.now() >= myState.deadUntil) {
+        playSFX("alarm");
+        triggerDeath(`反作弊系統偵測到虛假定位（${reason}），已強制判定陣亡！`);
       }
     }
 
@@ -1154,7 +1120,6 @@
       const { latitude, longitude, accuracy, altitude, speed } = pos.coords;
       const ts = pos.timestamp || now;
 
-      // 1. 檢查座標有效性與異常精準度（多數模擬器會回傳 accuracy === 0 或負數或精確 1.000000 且無高度波動）
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
         triggerFakeGpsViolation("定位座標格式異常");
         return false;
@@ -1170,7 +1135,6 @@
         antiSpoof.exactZeroAccuracyCount = 0;
       }
 
-      // 2. 檢查時間戳是否被竄改（比系統時間超前超過 20 秒或嚴重倒退）
       if (Math.abs(ts - now) > 120000 && antiSpoof.lastFix) {
         antiSpoof.suspiciousCount++;
         if (antiSpoof.suspiciousCount >= 3) {
@@ -1179,31 +1143,22 @@
         }
       }
 
-      // 3. 檢查瞬移 / 不可能移動速率（反飛行器與瞬移外掛）
       if (antiSpoof.lastFix) {
         const dtSec = Math.max(0.2, (now - antiSpoof.lastFix.time) / 1000);
-        const dist = getDistanceMeters(
-          antiSpoof.lastFix.lat,
-          antiSpoof.lastFix.lng,
-          latitude,
-          longitude
-        );
-        const impliedSpeed = dist / dtSec; // m/s
+        const dist = getDistanceMeters(antiSpoof.lastFix.lat, antiSpoof.lastFix.lng, latitude, longitude);
+        const impliedSpeed = dist / dtSec;
         const combinedAcc = (accuracy || 20) + (antiSpoof.lastFix.accuracy || 20);
 
-        // 排除剛從基地台跳到 GPS 的單次精準度收斂，若實際位移遠大於誤差且速率 > 45 m/s (162 km/h)
         if (dist > Math.max(120, combinedAcc * 2.5) && impliedSpeed > 45) {
           triggerFakeGpsViolation(`異常瞬移 (${Math.round(dist)}m / ${dtSec.toFixed(1)}s)`);
           return false;
         }
 
-        // 若模擬器回傳不合理的高速 (> 55 m/s)
         if (typeof speed === "number" && speed > 55) {
           triggerFakeGpsViolation(`異常移動速率 (${Math.round(speed * 3.6)} km/h)`);
           return false;
         }
 
-        // 檢查高度與精準度完全零浮動（部分假定位軟體固定輸出 exact 整數座標）
         const latStr = String(latitude);
         const lngStr = String(longitude);
         const decimalLat = latStr.includes(".") ? latStr.split(".")[1].length : 0;
@@ -1269,44 +1224,43 @@
       );
     }
 
-    // ==================== 4 層自動切換 3D 羅盤引擎（修復 Android 凍結） ====================
+    // ==================== 5 層自我修復 3D 羅盤引擎（陀螺儀優先 + 凍結偵測） ====================
     const compassEngine = {
-      source: "NONE",
-      lastAbsSensorTs: 0,
+      source: "WAIT",
+      eventCount: 0,
+      lastCheckedCount: 0,
+      lastActiveTs: 0,
       lastRelSensorTs: 0,
-      lastAbsEventTs: 0,
-      lastRelEventTs: 0,
+      lastGyroSensorTs: 0,
+      lastAbsSensorTs: 0,
+      lastOrientTs: 0,
       lastMotionTs: 0,
-      absAnchorOffset: 0,
-      hasAbsReference: false,
-      lastRawRelHeading: null,
-      absSensor: null,
+      absOffset: 0,
+      hasAbsAnchor: false,
+      lastRelHeading: null,
       relSensor: null,
-      listenersBound: false
+      absSensor: null,
+      gyroSensor: null,
+      listenersBound: false,
+      watchdogStarted: false
     };
 
-    // 由 W3C 四元數 [x, y, z, w] 計算後置鏡頭朝向（完全無萬向節死鎖）
     function headingFromQuaternion(q) {
       if (!q || q.length < 4) return null;
       const [x, y, z, w] = q;
-      // 後置相機 (-Z) 轉至地球 ENU 座標
       const eastZ = -2 * (x * z + w * y);
       const northZ = -2 * (y * z - w * x);
       const upZ = -(1 - 2 * (x * x + y * y));
-
-      // 更新手機仰角 (平放約 0°，直立約 90°)
       myState.pitch = Math.acos(Math.max(-1, Math.min(1, -upZ))) * (180 / Math.PI);
 
-      if (Math.hypot(eastZ, northZ) > 0.25) {
+      if (Math.hypot(eastZ, northZ) > 0.22) {
         return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
       }
-      // 手機近乎平放時改用螢幕頂端 (+Y) 向量
       const eastY = 2 * (x * y - w * z);
       const northY = 1 - 2 * (x * x + z * z);
       return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
     }
 
-    // 由 DeviceOrientation 歐拉角計算 3D 傾角補償朝向（相容直立與平放）
     function computeTiltCompensatedHeading(alpha, beta, gamma) {
       if (alpha === null || Number.isNaN(alpha)) return null;
       const b = beta !== null && !Number.isNaN(beta) ? beta : 75;
@@ -1322,7 +1276,7 @@
 
       const eastZ = -cZ * sY - sZ * sX * cY;
       const northZ = -sZ * sY + cZ * sX * cY;
-      if (Math.hypot(eastZ, northZ) > 0.25) {
+      if (Math.hypot(eastZ, northZ) > 0.22) {
         return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
       }
       const eastY = -sZ * cX;
@@ -1330,77 +1284,116 @@
       return ((Math.atan2(eastY, northY) * 180) / Math.PI + 360) % 360;
     }
 
-    function applyCompassHeading(deg, sourceTag, isAbsoluteSource) {
+    function updateCompassHeading(deg, sourceTag, isRelative) {
       if (deg === null || Number.isNaN(deg)) return;
       const norm = ((deg % 360) + 360) % 360;
 
-      if (isAbsoluteSource) {
-        if (compassEngine.lastRawRelHeading !== null) {
-          compassEngine.absAnchorOffset = normalizeAngleDiff(norm, compassEngine.lastRawRelHeading);
-        }
-        compassEngine.hasAbsReference = true;
-        myState.targetHeading = norm;
+      if (isRelative) {
+        compassEngine.lastRelHeading = norm;
+        myState.targetHeading = (norm + compassEngine.absOffset + 360) % 360;
       } else {
-        compassEngine.lastRawRelHeading = norm;
-        myState.targetHeading = (norm + compassEngine.absAnchorOffset + 360) % 360;
+        // 絕對磁力計只拿來校準一次偏移或當作沒陀螺儀時的來源，避免室內磁場卡住陀螺儀
+        if (compassEngine.lastRelHeading !== null) {
+          if (!compassEngine.hasAbsAnchor) {
+            compassEngine.absOffset = normalizeAngleDiff(norm, compassEngine.lastRelHeading);
+            compassEngine.hasAbsAnchor = true;
+          }
+          return;
+        }
+        myState.targetHeading = norm;
       }
 
-      myState.compassActive = true;
+      compassEngine.eventCount++;
+      compassEngine.lastActiveTs = Date.now();
       compassEngine.source = sourceTag;
-      sensorCompassStatus.textContent = `運作中 [${sourceTag}] (${Math.round(myState.targetHeading)}°)`;
+      myState.compassActive = true;
     }
 
-    // Tier 1 & Tier 2：Android Chrome 原生 60Hz 四元數感測器
-    function startGenericOrientationSensors() {
-      try {
-        if (typeof window.AbsoluteOrientationSensor === "function") {
-          if (compassEngine.absSensor) {
-            try { compassEngine.absSensor.stop(); } catch (e) {}
-          }
-          const sensor = new window.AbsoluteOrientationSensor({ frequency: 60, referenceFrame: "device" });
-          sensor.addEventListener("reading", () => {
-            const h = headingFromQuaternion(sensor.quaternion);
-            if (h !== null) {
-              compassEngine.lastAbsSensorTs = Date.now();
-              applyCompassHeading(h, "ABS-Q", true);
-            }
-          });
-          sensor.addEventListener("error", () => {});
-          sensor.start();
-          compassEngine.absSensor = sensor;
+    function stopGenericSensors() {
+      [compassEngine.relSensor, compassEngine.absSensor, compassEngine.gyroSensor].forEach(s => {
+        if (s) {
+          try { s.stop(); } catch (e) {}
         }
-      } catch (e) {}
+      });
+      compassEngine.relSensor = null;
+      compassEngine.absSensor = null;
+      compassEngine.gyroSensor = null;
+    }
 
+    function startGenericOrientationSensors() {
+      stopGenericSensors();
+
+      // 優先使用 RelativeOrientationSensor（純陀螺儀+加速計，完全不受室內健身房金屬磁場干擾）
       try {
         if (typeof window.RelativeOrientationSensor === "function") {
-          if (compassEngine.relSensor) {
-            try { compassEngine.relSensor.stop(); } catch (e) {}
-          }
-          const sensor = new window.RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
-          sensor.addEventListener("reading", () => {
-            const now = Date.now();
-            // 若絕對四元數剛更新過，僅記錄偏移參考，不搶控制權
-            const h = headingFromQuaternion(sensor.quaternion);
-            if (h === null) return;
-            compassEngine.lastRelSensorTs = now;
-            if (now - compassEngine.lastAbsSensorTs > 700) {
-              applyCompassHeading(h, "REL-Q", false);
-            } else {
-              compassEngine.lastRawRelHeading = h;
+          const rel = new window.RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
+          rel.addEventListener("reading", () => {
+            const h = headingFromQuaternion(rel.quaternion);
+            if (h !== null) {
+              compassEngine.lastRelSensorTs = Date.now();
+              updateCompassHeading(h, "REL-Q", true);
             }
           });
-          sensor.addEventListener("error", () => {});
-          sensor.start();
-          compassEngine.relSensor = sensor;
+          rel.addEventListener("error", err => {
+            compassEngine.source = `ERR:${err.error?.name || "REL"}`;
+          });
+          rel.start();
+          compassEngine.relSensor = rel;
+        }
+      } catch (e) {}
+
+      // 僅用於初次校準真北方向的 AbsoluteOrientationSensor
+      try {
+        if (typeof window.AbsoluteOrientationSensor === "function") {
+          const abs = new window.AbsoluteOrientationSensor({ frequency: 15, referenceFrame: "device" });
+          abs.addEventListener("reading", () => {
+            const h = headingFromQuaternion(abs.quaternion);
+            if (h !== null) {
+              compassEngine.lastAbsSensorTs = Date.now();
+              updateCompassHeading(h, "ABS-Q", false);
+            }
+          });
+          abs.addEventListener("error", () => {});
+          abs.start();
+          compassEngine.absSensor = abs;
+        }
+      } catch (e) {}
+
+      // W3C 原生 Gyroscope（直接讀取角速度 rad/s，防四元數凍結）
+      try {
+        if (typeof window.Gyroscope === "function") {
+          const gyro = new window.Gyroscope({ frequency: 60 });
+          let prevTs = 0;
+          gyro.addEventListener("reading", () => {
+            const now = Date.now();
+            if (now - compassEngine.lastRelSensorTs < 600) {
+              prevTs = now;
+              return;
+            }
+            const dt = prevTs ? Math.min(0.1, (now - prevTs) / 1000) : 0.016;
+            prevTs = now;
+            // 手機直立時繞 Y 軸旋轉 (gyro.y, rad/s)，平放時繞 Z 軸 (gyro.z)
+            const radPerSec = myState.pitch > 45 ? -(gyro.y || 0) : -(gyro.z || 0);
+            const degDelta = (radPerSec * 180) / Math.PI * dt;
+            if (Math.abs(degDelta) > 0.01 && Math.abs(degDelta) < 20) {
+              compassEngine.lastGyroSensorTs = now;
+              myState.targetHeading = (myState.targetHeading + degDelta + 360) % 360;
+              compassEngine.eventCount++;
+              compassEngine.lastActiveTs = now;
+              compassEngine.source = "GYRO-API";
+              myState.compassActive = true;
+            }
+          });
+          gyro.addEventListener("error", () => {});
+          gyro.start();
+          compassEngine.gyroSensor = gyro;
         }
       } catch (e) {}
     }
 
-    // Tier 3：deviceorientationabsolute + deviceorientation（逾時自動切換，永不鎖死）
     function handleOrientationEvent(e, isAbsolute) {
       const now = Date.now();
-      // 若 Tier 1 或 Tier 2 原生四元數正在運作，則不重複覆蓋
-      if (now - compassEngine.lastAbsSensorTs < 700 || now - compassEngine.lastRelSensorTs < 700) {
+      if (now - compassEngine.lastRelSensorTs < 600 || now - compassEngine.lastGyroSensorTs < 600) {
         return;
       }
 
@@ -1408,10 +1401,13 @@
         myState.pitch = e.beta;
       }
 
-      // iOS Safari 原生真北羅盤
       if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
-        compassEngine.lastAbsEventTs = now;
-        applyCompassHeading(e.webkitCompassHeading, "iOS", true);
+        compassEngine.lastOrientTs = now;
+        myState.targetHeading = ((e.webkitCompassHeading % 360) + 360) % 360;
+        compassEngine.eventCount++;
+        compassEngine.lastActiveTs = now;
+        compassEngine.source = "iOS";
+        myState.compassActive = true;
         return;
       }
 
@@ -1419,28 +1415,16 @@
       const heading = computeTiltCompensatedHeading(e.alpha, e.beta ?? 75, e.gamma ?? 0);
       if (heading === null) return;
 
-      if (isAbsolute) {
-        compassEngine.lastAbsEventTs = now;
-        applyCompassHeading(heading, "ABS-E", true);
-      } else {
-        compassEngine.lastRelEventTs = now;
-        // 若絕對事件超過 700ms 沒更新（Android 室內常見凍結），立刻由相對陀螺儀無縫接手
-        if (now - compassEngine.lastAbsEventTs > 700) {
-          applyCompassHeading(heading, "GYRO", false);
-        } else {
-          compassEngine.lastRawRelHeading = heading;
-        }
-      }
+      compassEngine.lastOrientTs = now;
+      updateCompassHeading(heading, isAbsolute ? "ABS-E" : "ORIENT", !isAbsolute);
     }
 
-    // Tier 4：終極備援（devicemotion 角速度積分，防止部分機型凍結所有方向事件）
     function handleDeviceMotion(e) {
       const now = Date.now();
       if (
-        now - compassEngine.lastAbsSensorTs < 800 ||
-        now - compassEngine.lastRelSensorTs < 800 ||
-        now - compassEngine.lastAbsEventTs < 800 ||
-        now - compassEngine.lastRelEventTs < 800
+        now - compassEngine.lastRelSensorTs < 700 ||
+        now - compassEngine.lastGyroSensorTs < 700 ||
+        now - compassEngine.lastOrientTs < 700
       ) {
         compassEngine.lastMotionTs = now;
         return;
@@ -1451,13 +1435,13 @@
       const dt = compassEngine.lastMotionTs ? Math.min(0.1, (now - compassEngine.lastMotionTs) / 1000) : 0.016;
       compassEngine.lastMotionTs = now;
 
-      // 直立持機時繞機身 Y 軸旋轉 (gamma)，平放時繞 Z 軸旋轉 (alpha)
       const yawRate = myState.pitch > 45 ? -(r.gamma || 0) : -(r.alpha || 0);
-      if (Math.abs(yawRate) > 0.6 && Math.abs(yawRate) < 420) {
+      if (Math.abs(yawRate) > 0.5 && Math.abs(yawRate) < 420) {
         myState.targetHeading = (myState.targetHeading + yawRate * dt + 360) % 360;
-        myState.compassActive = true;
+        compassEngine.eventCount++;
+        compassEngine.lastActiveTs = now;
         compassEngine.source = "MOTION";
-        sensorCompassStatus.textContent = `運作中 [MOTION] (${Math.round(myState.targetHeading)}°)`;
+        myState.compassActive = true;
       }
     }
 
@@ -1483,17 +1467,56 @@
         startGenericOrientationSensors();
 
         if (!compassEngine.listenersBound) {
-          window.addEventListener("deviceorientationabsolute", e => handleOrientationEvent(e, true), true);
           window.addEventListener("deviceorientation", e => handleOrientationEvent(e, false), true);
+          window.addEventListener("deviceorientationabsolute", e => handleOrientationEvent(e, true), true);
           window.addEventListener("devicemotion", handleDeviceMotion, true);
           compassEngine.listenersBound = true;
         }
-        sensorCompassStatus.textContent = "已啟用（4 層感測器就緒）";
+
+        // 1.5 秒看門狗：若感測器數值停止跳動，自動重新喚醒
+        if (!compassEngine.watchdogStarted) {
+          compassEngine.watchdogStarted = true;
+          setInterval(() => {
+            if (!myState.inGame) return;
+            if (compassEngine.eventCount === compassEngine.lastCheckedCount) {
+              startGenericOrientationSensors();
+            }
+            compassEngine.lastCheckedCount = compassEngine.eventCount;
+          }, 1500);
+        }
+
+        sensorCompassStatus.textContent = "已啟動 5 層自我修復感測器";
         return true;
       } catch (err) {
         sensorCompassStatus.textContent = "此裝置不支援陀螺儀";
         return false;
       }
+    }
+
+    // 單指左右滑動手動轉向備援（方便在瀏覽器限制感測器時仍可旋轉測試）
+    function bindTouchCompassDrag() {
+      let dragging = false;
+      let lastX = 0;
+
+      gameContainer.addEventListener("pointerdown", e => {
+        if (e.target.closest("button, input, #sensorModal, #leaderboardModal, #deathOverlay")) return;
+        dragging = true;
+        lastX = e.clientX;
+      });
+
+      gameContainer.addEventListener("pointermove", e => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        if (Math.abs(dx) < 1) return;
+        lastX = e.clientX;
+        myState.targetHeading = (myState.targetHeading - dx * 0.35 + 360) % 360;
+        compassEngine.absOffset = (compassEngine.absOffset - dx * 0.35 + 360) % 360;
+        compassEngine.source = "TOUCH";
+      });
+
+      const endDrag = () => { dragging = false; };
+      gameContainer.addEventListener("pointerup", endDrag);
+      gameContainer.addEventListener("pointercancel", endDrag);
     }
 
     // ==================== 後置相機啟動 ====================
@@ -1543,7 +1566,7 @@
           const now = Date.now();
           if (!snap.exists() || (snap.data().respawnAt && snap.data().respawnAt < now && !snap.data().active)) {
             const bearing = Math.random() * 360;
-            const dist = 18 + Math.random() * 28; // 18m ~ 46m
+            const dist = 18 + Math.random() * 28;
             const pt = projectCoordinate(myState.lat, myState.lng, bearing, dist);
             await setDoc(ref, {
               id: slotId,
@@ -1556,7 +1579,6 @@
           }
         } catch (e) {}
       } else {
-        // 本機模式：確保周圍有 1 個稀疏醫療包供測試
         let hasNearby = false;
         for (const m of activeMedkits.values()) {
           if (m.active && getDistanceMeters(myState.lat, myState.lng, m.lat, m.lng) <= 90) {
@@ -1576,7 +1598,6 @@
 
     // ==================== 戰術投擲（最遠 25m、依玩家面對方向） ====================
     function calculateThrowDistance() {
-      // 根據手機直立仰角 (pitch: 45° 朝下 -> 8m, 90° 平舉 -> 22m, 105° 微仰 -> 25m)
       if (!myState.compassActive) return DEFAULT_THROW_DISTANCE;
       const clampedPitch = Math.max(45, Math.min(105, myState.pitch));
       const ratio = (clampedPitch - 45) / (105 - 45);
@@ -1588,7 +1609,6 @@
       if (myState.lat !== null && myState.lng !== null) {
         return { lat: myState.lat, lng: myState.lng };
       }
-      // 若室內暫無 GPS，仍允許使用本機相對座標測試
       return { lat: 23.9756, lng: 121.6066 };
     }
 
@@ -1601,7 +1621,7 @@
       if (now < myState.deadUntil) return;
 
       const origin = getFallbackAnchorCoord();
-      const throwDist = calculateThrowDistance(); // <= 25m
+      const throwDist = calculateThrowDistance();
       const landing = projectCoordinate(origin.lat, origin.lng, myState.heading, throwDist);
 
       myState.smokeCooldownUntil = now + SMOKE_COOLDOWN_MS;
@@ -1638,7 +1658,7 @@
       if (now < myState.deadUntil) return;
 
       const origin = getFallbackAnchorCoord();
-      const throwDist = calculateThrowDistance(); // <= 25m
+      const throwDist = calculateThrowDistance();
       const landing = projectCoordinate(origin.lat, origin.lng, myState.heading, throwDist);
 
       myState.flashCooldownUntil = now + FLASH_COOLDOWN_MS;
@@ -1672,13 +1692,6 @@
       }
     }
 
-    /* ============================================================
-       閃光彈 360° 雙區域判定：
-       - 投擲人自己注視前方同樣會被影響！
-       - 以受影響者（含投擲人）朝向為基準：
-         1. 前方 180° (|夾角| <= 90°)：全影響（全白致盲 + 耳鳴，45m 內有效）
-         2. 反方向 180° (|夾角| > 90°)：視距離影響（近距離仍有部分眩光，遠距離大幅衰減或不受影響）
-       ============================================================ */
     function evaluateFlashbangImpact(flashObj) {
       if (processedFlashIds.has(flashObj.id)) return;
       processedFlashIds.add(flashObj.id);
@@ -1696,15 +1709,13 @@
       let decay = 0.22;
 
       if (isFront180) {
-        // 前方 180°：全影響
         const distFactor = dist <= 25 ? 1.0 : Math.max(0.65, 1 - (dist - 25) / (FLASH_MAX_RADIUS - 25) * 0.35);
         peakOpacity = 1.0;
-        holdMs = Math.round(2800 * distFactor + 1000); // 最長 ~3.8s 全白 + 淡出 ~2.2s
+        holdMs = Math.round(2800 * distFactor + 1000);
         decay = 0.22;
         playSFX("flash", 1.0);
         showToast(`⚡ 閃光彈正前方致盲！(${Math.round(dist)}m)`, "text-white border-white/80", 2500);
       } else {
-        // 反方向 180°：視距離影響
         if (dist <= 10) {
           peakOpacity = 0.68;
           holdMs = 900;
@@ -1712,14 +1723,13 @@
           playSFX("flash", 0.65);
           showToast(`⚡ 背向閃光衝擊（近距 ${Math.round(dist)}m）`, "text-amber-200 border-amber-400/70", 2000);
         } else if (dist <= 22) {
-          const factor = 1 - (dist - 10) / 12; // 1 -> 0
+          const factor = 1 - (dist - 10) / 12;
           peakOpacity = 0.25 + factor * 0.35;
           holdMs = 350;
           decay = 0.7;
           playSFX("flash", 0.38);
           showToast(`⚡ 已背向閃光彈，大幅減輕致盲 (${Math.round(dist)}m)`, "text-cyan-200 border-cyan-400/60", 1800);
         } else {
-          // 超過 22m 且背向，僅極輕微閃光
           peakOpacity = 0.12;
           holdMs = 100;
           decay = 1.2;
@@ -1752,7 +1762,6 @@
         }
         const mean = sum / count;
         const variance = sumSq / count - mean * mean;
-        // 鏡頭被完全遮住（極暗且無紋理）
         return mean < 14 && variance < 18;
       } catch (e) {
         return false;
@@ -1774,7 +1783,6 @@
         const diff = Math.abs(normalizeAngleDiff(brng, myState.heading));
         const lockCone = dist < 25 ? 16 : 10;
         if (diff <= lockCone && diff < bestEnemyAngle) {
-          // 檢查煙霧遮蔽
           let blockedBySmoke = false;
           for (const sm of activeSmokes) {
             if (segmentIntersectsSmoke(origin.lat, origin.lng, p.lat, p.lng, sm.lat, sm.lng, sm.radius)) {
@@ -1790,7 +1798,6 @@
       }
       if (bestEnemy) return bestEnemy;
 
-      // 若無鎖定敵人，檢查 50m 內醫療包
       let bestMed = null;
       let bestMedAngle = 999;
       for (const m of activeMedkits.values()) {
@@ -1819,7 +1826,6 @@
         return;
       }
 
-      // 槍口與後座力回饋
       playSFX("shoot");
       muzzleFlash.classList.add("active");
       crosshair.classList.add("recoil");
@@ -1830,7 +1836,6 @@
 
       const locked = findLockedTarget();
       if (!locked) {
-        // 依使用者要求：未鎖定任何目標時一律顯示「前方無目標物」
         showToast("前方無目標物", "text-amber-200 border-amber-400/60", 1600);
         return;
       }
@@ -1869,7 +1874,6 @@
         setTimeout(() => hitMarker.classList.remove("active"), 180);
 
         if (newHp <= 0) {
-          // 擊殺成功：+1 擊殺、+1 積分、鎖定保護裝置 5 分鐘
           myState.kills += 1;
           myState.points += 1;
           myState.shieldOn = false;
@@ -1967,7 +1971,6 @@
             }
             return;
           }
-          // 僅保留 10 分鐘內活躍玩家
           if (p.updatedAt && now - p.updatedAt < 10 * 60 * 1000) {
             otherPlayers.set(p.uid, p);
           } else {
@@ -1991,9 +1994,7 @@
           if (!fx || (fx.expiresAt && fx.expiresAt < now)) return;
 
           if (fx.type === "smoke") {
-            if (!activeSmokes.some(s => s.id === fx.id)) {
-              activeSmokes.push(fx);
-            }
+            if (!activeSmokes.some(s => s.id === fx.id)) activeSmokes.push(fx);
           } else if (fx.type === "flash") {
             if (!activeFlashes.some(f => f.id === fx.id)) {
               activeFlashes.push(fx);
@@ -2006,14 +2007,13 @@
     }
 
     function renderLeaderboard() {
-      const entries = [];
-      entries.push({
+      const entries = [{
         uid: myState.uid || "me",
         codename: myState.codename || "我",
         points: myState.points,
         kills: myState.kills,
         isMe: true
-      });
+      }];
 
       for (const p of otherPlayers.values()) {
         entries.push({
@@ -2025,15 +2025,13 @@
         });
       }
 
-      // 依積分由高到低排序
       entries.sort((a, b) => b.points - a.points || b.kills - a.kills);
-
       const myIdx = entries.findIndex(e => e.isMe);
       myRankText.textContent = `#${myIdx + 1}`;
       myRankPoints.textContent = String(myState.points);
 
-      const top50 = entries.slice(0, 50);
-      leaderboardList.innerHTML = top50
+      leaderboardList.innerHTML = entries
+        .slice(0, 50)
         .map((item, idx) => {
           const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
           const highlight = item.isMe
@@ -2069,7 +2067,6 @@
       hudDeaths.textContent = String(myState.deaths);
       hudPoints.textContent = String(myState.points);
 
-      // 保護裝置狀態
       if (now < myState.shieldLockUntil) {
         shieldStatusTag.textContent = `鎖定 ${formatMMSS(myState.shieldLockUntil - now)}`;
         shieldStatusTag.className = "px-2 py-0.5 rounded bg-red-950/90 border border-red-500/60 text-[10px] text-red-300 font-bold font-hud";
@@ -2087,7 +2084,6 @@
         shieldBtn.classList.remove("opacity-60");
       }
 
-      // 道具冷卻
       if (now < myState.smokeCooldownUntil) {
         smokeCdText.textContent = formatMMSS(myState.smokeCooldownUntil - now);
         smokeBtn.classList.add("opacity-55");
@@ -2104,24 +2100,20 @@
         flashBtn.classList.remove("opacity-55");
       }
 
-      // 陣亡檢查
       if (now < myState.deadUntil) {
         deathOverlay.classList.remove("hidden");
         deathReasonText.textContent = myState.deathReason || "你已在戰場中陣亡，請等待復活倒數。";
         respawnTimerText.textContent = formatMMSS(myState.deadUntil - now);
-      } else {
-        if (!deathOverlay.classList.contains("hidden")) {
-          // 復活完成
-          myState.hp = 100;
-          myState.deadUntil = 0;
-          deathOverlay.classList.add("hidden");
-          saveLocalPlayerState();
-          syncMyPlayerToCloud(true);
-        }
+      } else if (!deathOverlay.classList.contains("hidden")) {
+        myState.hp = 100;
+        myState.deadUntil = 0;
+        deathOverlay.classList.add("hidden");
+        saveLocalPlayerState();
+        syncMyPlayerToCloud(true);
       }
     }
 
-    // ==================== 60fps 繪製迴圈（羅盤、雷達、AR 霧霾/馬賽克煙霧、閃光淡出） ====================
+    // ==================== 60fps 繪製迴圈 ====================
     let lastFrameTime = performance.now();
     let opticalTick = 0;
 
@@ -2135,7 +2127,7 @@
       const ctx = compassCanvas.getContext("2d");
       ctx.clearRect(0, 0, w, h);
 
-      const pxPerDeg = w / 120; // 視野 120°
+      const pxPerDeg = w / 120;
       const center = w / 2;
       const startDeg = Math.floor(myState.heading - 65);
       const endDeg = Math.ceil(myState.heading + 65);
@@ -2169,6 +2161,7 @@
 
       const degInt = Math.round(myState.heading) % 360;
       headingText.textContent = `${String(degInt).padStart(3, "0")}° ${getCardinalText(degInt)}`;
+      compassDebugTag.textContent = `${compassEngine.source}:${compassEngine.eventCount % 1000}`;
     }
 
     function drawRadar() {
@@ -2180,13 +2173,11 @@
       const maxR = cx - 4;
       ctx.clearRect(0, 0, w, h);
 
-      // 背景
       ctx.fillStyle = "rgba(4, 18, 16, 0.85)";
       ctx.beginPath();
       ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
       ctx.fill();
 
-      // 同心圓 (200m / 400m / 600m)
       ctx.strokeStyle = "rgba(16, 185, 129, 0.28)";
       ctx.lineWidth = 1;
       [1 / 3, 2 / 3, 1].forEach(r => {
@@ -2195,7 +2186,6 @@
         ctx.stroke();
       });
 
-      // 前方視錐
       ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
       ctx.beginPath();
       ctx.moveTo(cx, cy);
@@ -2203,7 +2193,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // 動態北指標 N（隨羅盤旋轉）
       const northAngle = ((-myState.heading - 90) * Math.PI) / 180;
       const nx = cx + Math.cos(northAngle) * (maxR - 9);
       const ny = cy + Math.sin(northAngle) * (maxR - 9);
@@ -2218,7 +2207,6 @@
       let medCnt = 0;
       let smokeCnt = 0;
 
-      // 繪製煙霧區
       activeSmokes.forEach(sm => {
         const dist = getDistanceMeters(origin.lat, origin.lng, sm.lat, sm.lng);
         if (dist > RADAR_MAX_RANGE) return;
@@ -2235,7 +2223,6 @@
         ctx.fill();
       });
 
-      // 繪製醫療包
       for (const m of activeMedkits.values()) {
         if (!m.active) continue;
         const dist = getDistanceMeters(origin.lat, origin.lng, m.lat, m.lng);
@@ -2250,7 +2237,6 @@
         ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
       }
 
-      // 繪製敵人
       for (const p of otherPlayers.values()) {
         if (p.hp <= 0 || typeof p.lat !== "number") continue;
         const dist = getDistanceMeters(origin.lat, origin.lng, p.lat, p.lng);
@@ -2267,7 +2253,6 @@
         ctx.fill();
       }
 
-      // 自己中心點
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.arc(cx, cy, 3, 0, Math.PI * 2);
@@ -2278,7 +2263,6 @@
       nearbySmokeCount.textContent = String(smokeCnt);
     }
 
-    // ==================== AR 覆蓋層（霧霾+馬賽克煙霧、醫療包、敵人標記） ====================
     function drawArOverlay(now) {
       const w = arOverlayCanvas.clientWidth || window.innerWidth;
       const h = arOverlayCanvas.clientHeight || window.innerHeight;
@@ -2289,11 +2273,10 @@
       const ctx = arOverlayCanvas.getContext("2d");
       ctx.clearRect(0, 0, w, h);
 
-      const fov = 66; // 水平相機視野約 66°
+      const fov = 66;
       const origin = getFallbackAnchorCoord();
       let isInsideAnySmoke = false;
 
-      // 1. 清理過期煙霧並繪製遠距 AR 霧霾與馬賽克效果
       for (let i = activeSmokes.length - 1; i >= 0; i--) {
         const sm = activeSmokes[i];
         if (now > sm.expiresAt) {
@@ -2302,7 +2285,6 @@
         }
         const dist = getDistanceMeters(origin.lat, origin.lng, sm.lat, sm.lng);
         if (dist <= sm.radius) {
-          // 走進煙霧範圍內 -> 啟用螢幕霧化感
           isInsideAnySmoke = true;
           continue;
         }
@@ -2315,10 +2297,8 @@
         const screenX = w / 2 + (angleDiff / (fov / 2)) * (w / 2);
         const screenY = h * 0.52;
         const remainRatio = Math.min(1, (sm.expiresAt - now) / 4000);
-        // 依距離與煙霧實際半徑換算畫面大小
         const cloudRadiusPx = Math.max(36, Math.min(w * 0.58, (sm.radius / Math.max(8, dist)) * w * 1.15));
 
-        // 層 A：霧霾主體 (柔和多層煙團)
         const grad = ctx.createRadialGradient(screenX, screenY, cloudRadiusPx * 0.12, screenX, screenY, cloudRadiusPx);
         grad.addColorStop(0, `rgba(215, 224, 234, ${0.86 * remainRatio})`);
         grad.addColorStop(0.55, `rgba(148, 163, 184, ${0.68 * remainRatio})`);
@@ -2328,7 +2308,6 @@
         ctx.arc(screenX, screenY, cloudRadiusPx, 0, Math.PI * 2);
         ctx.fill();
 
-        // 層 B：戰術動態馬賽克區塊（像素化干擾）
         const blockSize = Math.max(10, Math.round(cloudRadiusPx / 7));
         const cols = Math.ceil((cloudRadiusPx * 1.6) / blockSize);
         const rows = Math.ceil((cloudRadiusPx * 1.3) / blockSize);
@@ -2340,7 +2319,6 @@
             const dFromCenter = Math.hypot(bx - screenX, by - screenY);
             if (dFromCenter > cloudRadiusPx * 0.82) continue;
 
-            // 偽隨機穩定閃爍，營造霧霾馬賽克遮蔽感
             const hash = Math.abs(Math.sin(c * 12.9898 + r * 78.233 + seedStep * 0.7)) % 1;
             const shade = 165 + Math.floor(hash * 65);
             const alpha = (1 - dFromCenter / (cloudRadiusPx * 0.88)) * 0.55 * remainRatio;
@@ -2349,20 +2327,17 @@
           }
         }
 
-        // 煙霧距離標示
         ctx.fillStyle = "rgba(241, 245, 249, 0.9)";
         ctx.font = "bold 11px Orbitron, Noto Sans TC, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(`💨 煙霧 ${Math.round(dist)}m`, screenX, screenY - cloudRadiusPx * 0.72);
       }
 
-      // 切換走入煙霧內的螢幕霧化感
       if (isInsideAnySmoke !== myState.insideSmoke) {
         myState.insideSmoke = isInsideAnySmoke;
         insideSmokeOverlay.classList.toggle("active", isInsideAnySmoke);
       }
 
-      // 2. 繪製 50m 內可射擊醫療包
       for (const m of activeMedkits.values()) {
         if (!m.active) continue;
         const dist = getDistanceMeters(origin.lat, origin.lng, m.lat, m.lng);
@@ -2391,7 +2366,6 @@
         ctx.fillText(`醫療包 ${Math.round(dist)}m`, sx, sy + 28);
       }
 
-      // 3. 繪製視野內的敵對玩家
       for (const p of otherPlayers.values()) {
         if (p.hp <= 0 || typeof p.lat !== "number") continue;
         const dist = getDistanceMeters(origin.lat, origin.lng, p.lat, p.lng);
@@ -2400,7 +2374,6 @@
         const angleDiff = normalizeAngleDiff(brng, myState.heading);
         if (Math.abs(angleDiff) > fov / 2) continue;
 
-        // 檢查是否被煙霧遮蔽
         let hiddenBySmoke = false;
         for (const sm of activeSmokes) {
           if (segmentIntersectsSmoke(origin.lat, origin.lng, p.lat, p.lng, sm.lat, sm.lng, sm.radius)) {
@@ -2428,7 +2401,7 @@
       }
     }
 
-    function drawFallbackBg(now) {
+    function drawFallbackBg() {
       if (myState.cameraActive) return;
       const w = fallbackBgCanvas.clientWidth || window.innerWidth;
       const h = fallbackBgCanvas.clientHeight || window.innerHeight;
@@ -2463,11 +2436,9 @@
       const now = Date.now();
 
       if (myState.inGame) {
-        // 60fps 羅盤平滑插值
         const diff = normalizeAngleDiff(myState.targetHeading, myState.heading);
-        myState.heading = (myState.heading + diff * Math.min(1, dt * 10) + 360) % 360;
+        myState.heading = (myState.heading + diff * Math.min(1, dt * 12) + 360) % 360;
 
-        // 閃光彈致盲更新
         if (flashIntensity > 0) {
           if (now > flashHoldUntil) {
             flashIntensity = Math.max(0, flashIntensity - flashDecayRate * dt);
@@ -2477,7 +2448,6 @@
           flashbangOverlay.style.opacity = "0";
         }
 
-        // 每 20 幀做一次光學近距遮蔽與 LOS 狀態更新
         opticalTick++;
         if (opticalTick % 20 === 0) {
           const opticalBlocked = checkOpticalOcclusion();
@@ -2503,7 +2473,7 @@
           }
         }
 
-        drawFallbackBg(now);
+        drawFallbackBg();
         drawCompass();
         drawRadar();
         drawArOverlay(now);
@@ -2516,13 +2486,11 @@
     async function performLogin(method) {
       showLoginError("");
 
-      // 1. 反假造定位檢查：登入前開啟虛假定位 -> 禁止進入
       if (antiSpoof.detected) {
         showLoginError(`無法進入遊戲：${antiSpoof.reason}。請關閉假造定位裝置後再試。`);
         return;
       }
 
-      // 2. 同一部手機 1 小時認證方式鎖定檢查
       const lock = getAuthLock();
       if (lock && lock.method !== method) {
         const remain = formatMMSS(lock.expiresAt - Date.now());
@@ -2561,7 +2529,6 @@
         loginScreen.classList.add("hidden");
         gameContainer.classList.remove("hidden");
 
-        // 啟動感測器與音訊
         getAudioCtx();
         await Promise.allSettled([startCamera(), requestCompassPermission()]);
         startGpsWatch();
@@ -2570,7 +2537,6 @@
         updateHudUI();
         syncMyPlayerToCloud(true);
       } catch (err) {
-        console.warn("登入失敗:", err);
         if (method !== "guest" && !firebaseReady) {
           showLoginError("目前為本機測試模式，請貼入 Firebase 設定以啟用外部帳號登入，或改用遊客登入。");
         } else {
@@ -2581,6 +2547,7 @@
 
     async function handleLogout() {
       myState.inGame = false;
+      stopGenericSensors();
       if (unsubPlayers) { unsubPlayers(); unsubPlayers = null; }
       if (unsubMedkits) { unsubMedkits(); unsubMedkits = null; }
       if (unsubEffects) { unsubEffects(); unsubEffects = null; }
@@ -2639,6 +2606,8 @@
         leaderboardModal.classList.remove("hidden");
       });
       closeLeaderboardBtn.addEventListener("click", () => leaderboardModal.classList.add("hidden"));
+
+      bindTouchCompassDrag();
     }
 
     function bootstrap() {
@@ -2647,7 +2616,6 @@
       bindEvents();
       refreshAuthLockUI();
       updateAntiSpoofUI();
-      // 登入前先啟動 GPS 反假造偵測
       startGpsWatch();
 
       setInterval(() => {
