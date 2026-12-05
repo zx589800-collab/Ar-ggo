@@ -170,7 +170,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v3.2 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v3.3 · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -763,14 +763,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v3.2 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v3.3 · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v3.2 · READY";
+          serverStatusText.textContent = "LOCAL AR v3.3 · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v3.2 · READY";
+        serverStatusText.textContent = "LOCAL AR v3.3 · READY";
       }
     }
 
@@ -1948,7 +1948,7 @@
         if (dist > MEDKIT_SHOOT_RANGE) continue;
         const brng = getBearingDegrees(origin.lat, origin.lng, m.lat, m.lng);
         const diff = Math.abs(normalizeAngleDiff(brng, myState.heading));
-        if (diff <= 7 && diff < bestMedAngle) {
+        if (diff <= 10 && diff < bestMedAngle) {
           bestMedAngle = diff;
           bestMed = { type: "medkit", data: m, dist };
         }
@@ -2594,7 +2594,7 @@
         if (Math.abs(angleDiff) > fov / 2) continue;
 
         const sx = w / 2 + (angleDiff / (fov / 2)) * (w / 2);
-        const sy = h * 0.55;
+        const sy = h * 0.5;
         const inShootRange = dist <= MEDKIT_SHOOT_RANGE;
 
         ctx.strokeStyle = inShootRange ? "#34d399" : "#94a3b8";
