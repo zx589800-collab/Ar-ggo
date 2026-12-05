@@ -170,7 +170,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v4.0 3D · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v4.1 3D · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -248,7 +248,7 @@
         </div>
         <div class="flex items-start gap-2">
           <span class="w-2 h-2 rounded-full bg-red-400 mt-1.5 shrink-0"></span>
-          <span><strong class="text-white">反假造定位</strong>：登入前開啟虛假定位將無法進入；遊戲中開啟直接判定陣亡（鎖定 1 小時復活）。</span>
+          <span><strong class="text-white">反假造定位</strong>：登入前開啟虛假定位將無法進入；遊戲中開啟直接判定陣亡（鎖定 5 分鐘復活）。</span>
         </div>
         <div class="flex items-start gap-2">
           <span class="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0"></span>
@@ -460,14 +460,14 @@
       </div>
     </div>
 
-    <!-- ==================== 3. 陣亡 / 反假造定位處罰畫面（1小時復活） ==================== -->
+    <!-- ==================== 3. 陣亡 / 反假造定位處罰畫面（5分鐘復活） ==================== -->
     <div id="deathOverlay" class="hidden fixed inset-0 z-50 bg-red-950/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
       <div class="w-20 h-20 rounded-full bg-red-900/70 border-2 border-red-400 flex items-center justify-center text-4xl mb-4 animate-pulse">☠️</div>
       <h2 class="text-3xl font-black font-hud text-red-400 tracking-widest">KIA · 已陣亡</h2>
-      <p id="deathReasonText" class="text-sm text-red-100 mt-2 max-w-xs leading-relaxed">你已在戰場中陣亡，系統已啟動 1 小時戰地復活冷卻。</p>
+      <p id="deathReasonText" class="text-sm text-red-100 mt-2 max-w-xs leading-relaxed">你已在戰場中陣亡，系統已啟動 5 分鐘戰地復活冷卻。</p>
       <div class="mt-6 px-6 py-4 rounded-2xl bg-black/60 border border-red-500/50">
         <div class="text-[11px] text-red-300 font-hud tracking-widest mb-1">RESPAWN COUNTDOWN</div>
-        <div id="respawnTimerText" class="text-3xl font-black font-hud text-white">59:59</div>
+        <div id="respawnTimerText" class="text-3xl font-black font-hud text-white">05:00</div>
       </div>
       <button id="deathLogoutBtn" type="button" class="mt-6 px-5 py-2.5 rounded-xl bg-slate-800/90 border border-slate-600 text-xs text-slate-200 font-bold">
         返回大廳
@@ -631,7 +631,7 @@
     const FLASH_COOLDOWN_MS = 18000;
 
     const SHIELD_KILL_LOCK_MS = 5 * 60 * 1000;
-    const RESPAWN_DURATION_MS = 60 * 60 * 1000;
+    const RESPAWN_DURATION_MS = 5 * 60 * 1000;
     const AUTH_LOCK_DURATION_MS = 60 * 60 * 1000;
 
     // ==================== 全域狀態 ====================
@@ -817,14 +817,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v4.0 3D · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v4.1 3D · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v4.0 3D · READY";
+          serverStatusText.textContent = "LOCAL AR v4.1 3D · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v4.0 3D · READY";
+        serverStatusText.textContent = "LOCAL AR v4.1 3D · READY";
       }
     }
 
@@ -1314,7 +1314,11 @@
         if (typeof d.shieldLockUntil === "number") myState.shieldLockUntil = d.shieldLockUntil;
         if (typeof d.smokeCooldownUntil === "number") myState.smokeCooldownUntil = d.smokeCooldownUntil;
         if (typeof d.flashCooldownUntil === "number") myState.flashCooldownUntil = d.flashCooldownUntil;
-        if (typeof d.deadUntil === "number") myState.deadUntil = d.deadUntil;
+        if (typeof d.deadUntil === "number") {
+          // 若舊版存檔殘留超過 5 分鐘的復活倒數，自動壓縮至 5 分鐘內
+          const maxDeadUntil = Date.now() + RESPAWN_DURATION_MS;
+          myState.deadUntil = d.deadUntil > maxDeadUntil ? maxDeadUntil : d.deadUntil;
+        }
         if (d.deathReason) myState.deathReason = d.deathReason;
         if (typeof d.compassOffset === "number") {
           myState.compassOffset = d.compassOffset;
@@ -1367,7 +1371,7 @@
       updateAntiSpoofUI();
 
       if (myState.inGame && Date.now() >= myState.deadUntil) {
-        triggerDeath(`🚨 系統偵測到虛假定位（${reason}），已直接判定陣亡並鎖定 1 小時復活。`);
+        triggerDeath(`🚨 系統偵測到虛假定位（${reason}），已直接判定陣亡並鎖定 5 分鐘復活。`);
         showToast(`🚨 偵測到假造定位：${reason}，已判定陣亡！`, "text-red-200 border-red-500/80", 4000);
       } else {
         showLoginError(`無法進入遊戲：偵測到虛假定位（${reason}）。請關閉模擬定位軟體後重新檢測。`);
@@ -2351,7 +2355,7 @@
       myState.deaths += 1;
       myState.shieldOn = false;
       myState.deadUntil = now + RESPAWN_DURATION_MS;
-      myState.deathReason = reason || "你已在戰場中陣亡，系統已啟動 1 小時戰地復活冷卻。";
+      myState.deathReason = reason || "你已在戰場中陣亡，系統已啟動 5 分鐘戰地復活冷卻。";
       saveLocalPlayerState();
       updateHudUI();
       syncMyPlayerToCloud();
