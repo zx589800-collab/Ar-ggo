@@ -170,7 +170,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v3.3 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v4.0 3D · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -356,8 +356,16 @@
           </button>
           <button id="openSensorModalBtn" type="button"
             class="px-2.5 py-1.5 rounded-lg hud-glass text-slate-200 text-xs font-bold active:scale-95 transition">
-            ⚙️ 設定/感測器
+            ⚙️ 設定/校準
           </button>
+        </div>
+
+        <!-- 3D 高度 / 樓層快速切換器（每層 3.2m） -->
+        <div class="hud-glass rounded-lg px-2 py-1 flex items-center gap-1.5 text-[11px] font-hud border-cyan-400/40">
+          <span class="text-slate-400 text-[10px]">樓層</span>
+          <button id="floorDownBtn" type="button" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 font-black leading-none active:scale-90">−</button>
+          <span id="hudFloorText" class="text-cyan-200 font-bold min-w-[26px] text-center">1F</span>
+          <button id="floorUpBtn" type="button" class="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 font-black leading-none active:scale-90">+</button>
         </div>
       </div>
     </div>
@@ -371,8 +379,11 @@
     </div>
 
     <!-- 中央 AR 準心 -->
-    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none">
-      <svg id="crosshairSvg" class="w-16 h-16 text-emerald-400 drop-shadow-[0_0_6px_rgba(16,185,129,0.85)]" viewBox="0 0 64 64" fill="none">
+    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center">
+      <div id="lockOnLabel" class="hidden -mt-7 mb-1 px-2 py-0.5 rounded bg-red-600/90 border border-red-300 text-white text-[10px] font-hud font-bold tracking-wider whitespace-nowrap shadow-lg">
+        LOCK ON
+      </div>
+      <svg id="crosshairSvg" class="w-16 h-16 text-emerald-400 drop-shadow-[0_0_6px_rgba(16,185,129,0.85)] transition-colors duration-100" viewBox="0 0 64 64" fill="none">
         <circle cx="32" cy="32" r="14" stroke="currentColor" stroke-width="1.8" stroke-dasharray="6 4"/>
         <circle cx="32" cy="32" r="2.2" fill="currentColor"/>
         <line x1="32" y1="6" x2="32" y2="16" stroke="currentColor" stroke-width="2"/>
@@ -501,8 +512,32 @@
             <div id="sensorAntiSpoofDetail" class="text-[11px] text-slate-300 mt-0.5">運作中：即時監控瞬移、異常速率與虛假定位訊號。</div>
           </div>
 
+          <!-- 3D 羅盤偏移校正與面對面一鍵歸零 -->
+          <div class="p-2.5 rounded-xl bg-slate-900/80 border border-emerald-500/35 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-300">🎯 羅盤方位微調</span>
+              <span id="compassOffsetVal" class="font-hud text-white font-bold">0°</span>
+            </div>
+            <input id="compassOffsetSlider" type="range" min="-180" max="180" value="0" step="1"
+              class="w-full accent-emerald-400 cursor-pointer" />
+            <div class="flex items-center gap-1.5">
+              <button id="calibrateToEnemyBtn" type="button"
+                class="flex-1 py-1.5 px-2 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white text-[11px] font-bold active:scale-95">
+                對準最近敵人歸零
+              </button>
+              <button id="resetCompassOffsetBtn" type="button"
+                class="py-1.5 px-2.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 text-[11px] font-bold active:scale-95">
+                重設 0°
+              </button>
+            </div>
+            <button id="zeroPitchBtn" type="button"
+              class="w-full py-1.5 px-2 rounded-lg bg-cyan-900/60 hover:bg-cyan-800/70 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold active:scale-95">
+              📐 將目前手機角度設為 3D 水平線
+            </button>
+          </div>
+
           <div class="p-2.5 rounded-xl bg-slate-900/80 border border-amber-500/35 text-[11px] text-amber-200/90 leading-relaxed">
-            💡 若硬體羅盤被瀏覽器限制，系統會自動切換為 <span class="font-hud">CAM-FLOW</span> 鏡頭光流追蹤，亦可單指左右滑動畫面微調方向。
+            💡 實戰對戰前可將鏡頭正對朋友按下「對準最近敵人歸零」修正羅盤偏差。若硬體感測器受限，單指可上下左右滑動調整 3D 視角。
           </div>
         </div>
 
@@ -636,9 +671,16 @@
       lat: null,
       lng: null,
       accuracy: null,
+      altitude: null,
+      floor: 1,
+      rawHeading: 0,
+      compassOffset: 0,
       heading: 0,
       targetHeading: 0,
-      pitch: 75,
+      pitch: 90,
+      targetPitch: 90,
+      smoothPitch: 90,
+      pitchOffset: 0,
       gpsActive: false,
       compassActive: false,
       cameraActive: false,
@@ -646,6 +688,8 @@
       losBlocked: false,
       losReason: ""
     };
+
+    const FLOOR_HEIGHT_METERS = 3.2; // 每層樓高度差（公尺）
 
     const antiSpoof = {
       detected: false,
@@ -692,7 +736,17 @@
     const healVignette = document.getElementById("healVignette");
     const crosshair = document.getElementById("crosshair");
     const crosshairSvg = document.getElementById("crosshairSvg");
+    const lockOnLabel = document.getElementById("lockOnLabel");
     const hitMarker = document.getElementById("hitMarker");
+
+    const floorDownBtn = document.getElementById("floorDownBtn");
+    const floorUpBtn = document.getElementById("floorUpBtn");
+    const hudFloorText = document.getElementById("hudFloorText");
+    const compassOffsetSlider = document.getElementById("compassOffsetSlider");
+    const compassOffsetVal = document.getElementById("compassOffsetVal");
+    const calibrateToEnemyBtn = document.getElementById("calibrateToEnemyBtn");
+    const resetCompassOffsetBtn = document.getElementById("resetCompassOffsetBtn");
+    const zeroPitchBtn = document.getElementById("zeroPitchBtn");
 
     const losBadge = document.getElementById("losBadge");
     const antiSpoofHudBadge = document.getElementById("antiSpoofHudBadge");
@@ -763,15 +817,152 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v3.3 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v4.0 3D · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v3.3 · READY";
+          serverStatusText.textContent = "LOCAL AR v4.0 3D · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v3.3 · READY";
+        serverStatusText.textContent = "LOCAL AR v4.0 3D · READY";
       }
+    }
+
+    // ==================== 3D 空間投影與樓層工具 ====================
+    function formatFloorLabel(floor) {
+      if (floor <= 0) return `B${Math.abs(floor) + 1}`;
+      return `${floor}F`;
+    }
+
+    // 取得目標相對於玩家鏡頭的垂直仰角（度）：正值在上方、負值在下方
+    function getTargetElevationDeg(distM, deltaHeightM) {
+      return (Math.atan2(deltaHeightM, Math.max(0.8, distM)) * 180) / Math.PI;
+    }
+
+    // 取得玩家目前鏡頭的垂直仰角（度）：直立看水平線為 0°、抬頭為正、低頭為負
+    function getCameraElevationDeg() {
+      return myState.smoothPitch - 90;
+    }
+
+    // 3D 透視投影：將水平角差與垂直仰角差映射至螢幕 (sx, sy)
+    function project3DToScreen(angleDiffH, elevDiffV, w, h, fovH = 66) {
+      const fovV = Math.max(48, Math.min(115, fovH * (h / Math.max(1, w))));
+      const sx = w / 2 + (angleDiffH / (fovH / 2)) * (w / 2);
+      const sy = h / 2 - (elevDiffV / (fovV / 2)) * (h / 2);
+      return { sx, sy, fovH, fovV };
+    }
+
+    // 計算距離透視縮放倍率（近大遠小）
+    function getPerspectiveScale(distM, refDistM = 20, minScale = 0.45, maxScale = 2.1) {
+      return Math.max(minScale, Math.min(maxScale, refDistM / Math.max(4, distM)));
+    }
+
+    // 計算動態 GPS 誤差容錯鎖定半角（度）
+    function getDynamicEnemyLockCone(distM, enemyAcc) {
+      const myAcc = typeof myState.accuracy === "number" ? Math.min(25, myState.accuracy) : 6;
+      const eAcc = typeof enemyAcc === "number" ? Math.min(25, enemyAcc) : 6;
+      const errAngle = (Math.atan2((myAcc + eAcc) * 0.45, Math.max(4, distM)) * 180) / Math.PI;
+      const base = distM < 25 ? 14 : 9;
+      return Math.max(9, Math.min(22, Math.max(base, errAngle)));
+    }
+
+    // 繪製旋轉 3D 線框立方體醫療包（純 Canvas 頂點投影，省電流暢）
+    function draw3DMedkitCube(ctx, sx, sy, halfSize, now, strokeColor, fillColor) {
+      const yaw = now * 0.0018;
+      const tilt = 0.42 + Math.sin(now * 0.0022) * 0.12;
+      const cy = Math.cos(yaw), syaw = Math.sin(yaw);
+      const cx = Math.cos(tilt), sxTilt = Math.sin(tilt);
+      const camD = 4.2;
+
+      const verts = [
+        [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+        [-1, -1,  1], [1, -1,  1], [1, 1,  1], [-1, 1,  1]
+      ];
+
+      const projected = verts.map(([vx, vy, vz]) => {
+        // Y 軸旋轉
+        const rx = vx * cy - vz * syaw;
+        const rz1 = vx * syaw + vz * cy;
+        // X 軸微傾
+        const ry = vy * cx - rz1 * sxTilt;
+        const rz = vy * sxTilt + rz1 * cx;
+        const p = camD / (camD + rz);
+        return [sx + rx * halfSize * p, sy + ry * halfSize * p];
+      });
+
+      const edges = [
+        [0, 1], [1, 2], [2, 3], [3, 0],
+        [4, 5], [5, 6], [6, 7], [7, 4],
+        [0, 4], [1, 5], [2, 6], [3, 7]
+      ];
+
+      // 內部微光底色
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.arc(sx, sy, halfSize * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3D 立方體邊線
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const [a, b] of edges) {
+        ctx.moveTo(projected[a][0], projected[a][1]);
+        ctx.lineTo(projected[b][0], projected[b][1]);
+      }
+      ctx.stroke();
+
+      // 中心十字標記
+      ctx.fillStyle = strokeColor;
+      ctx.font = `900 ${Math.max(12, Math.round(halfSize * 0.95))}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("+", sx, sy + 1);
+    }
+
+    // 繪製螢幕邊緣 3D 方向箭頭（目標在視野上下左右外時引導玩家轉頭）
+    function drawEdgeIndicator(ctx, w, h, angleDiffH, elevDiffV, label, color) {
+      const marginX = 36;
+      const marginTop = 98;
+      const marginBottom = 112;
+      const cx = w / 2;
+      const cy = h / 2;
+
+      const rad = Math.atan2(-elevDiffV, angleDiffH);
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+
+      const maxRx = cx - marginX;
+      const maxRyUp = cy - marginTop;
+      const maxRyDown = h - marginBottom - cy;
+
+      const tx = Math.abs(cosR) > 0.001 ? maxRx / Math.abs(cosR) : Infinity;
+      const ty = sinR < -0.001 ? maxRyUp / Math.abs(sinR) : sinR > 0.001 ? maxRyDown / Math.abs(sinR) : Infinity;
+      const t = Math.min(tx, ty);
+
+      const ix = cx + cosR * t;
+      const iy = cy + sinR * t;
+
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.rotate(rad);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-6, -6);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = color;
+      ctx.font = "bold 10px Orbitron, Noto Sans TC, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const labelY = iy < marginTop + 18 ? iy + 15 : iy > h - marginBottom - 18 ? iy - 15 : iy + 16;
+      const labelX = Math.max(46, Math.min(w - 46, ix));
+      ctx.fillText(label, labelX, labelY);
     }
 
     // ==================== 工具函式 ====================
@@ -1098,7 +1289,10 @@
             smokeCooldownUntil: myState.smokeCooldownUntil,
             flashCooldownUntil: myState.flashCooldownUntil,
             deadUntil: myState.deadUntil,
-            deathReason: myState.deathReason
+            deathReason: myState.deathReason,
+            compassOffset: myState.compassOffset,
+            pitchOffset: myState.pitchOffset,
+            floor: myState.floor
           })
         );
       } catch (e) {}
@@ -1122,6 +1316,16 @@
         if (typeof d.flashCooldownUntil === "number") myState.flashCooldownUntil = d.flashCooldownUntil;
         if (typeof d.deadUntil === "number") myState.deadUntil = d.deadUntil;
         if (d.deathReason) myState.deathReason = d.deathReason;
+        if (typeof d.compassOffset === "number") {
+          myState.compassOffset = d.compassOffset;
+          compassOffsetSlider.value = String(d.compassOffset);
+          compassOffsetVal.textContent = `${d.compassOffset > 0 ? "+" : ""}${d.compassOffset}°`;
+        }
+        if (typeof d.pitchOffset === "number") myState.pitchOffset = d.pitchOffset;
+        if (typeof d.floor === "number") {
+          myState.floor = d.floor;
+          hudFloorText.textContent = formatFloorLabel(d.floor);
+        }
       } catch (e) {}
     }
 
@@ -1219,6 +1423,7 @@
       myState.lat = latitude;
       myState.lng = longitude;
       myState.accuracy = accuracy;
+      myState.altitude = typeof altitude === "number" && !Number.isNaN(altitude) ? altitude : null;
       myState.gpsActive = true;
 
       gpsAccuracyText.textContent = `GPS ±${Math.round(accuracy)}m`;
@@ -1291,8 +1496,10 @@
       const [x, y, z, w] = q;
       const eastZ = -2 * (x * z + w * y);
       const northZ = -2 * (y * z - w * x);
-      const upZ = -(1 - 2 * (x * x + y * y));
-      myState.pitch = Math.acos(Math.max(-1, Math.min(1, -upZ))) * (180 / Math.PI);
+      const camUp = -(1 - 2 * (x * x + y * y));
+      const elevDeg = Math.asin(Math.max(-1, Math.min(1, camUp))) * (180 / Math.PI);
+      myState.targetPitch = Math.max(15, Math.min(165, 90 + elevDeg));
+      myState.pitch = myState.targetPitch;
 
       if (Math.hypot(eastZ, northZ) > 0.22) {
         return ((Math.atan2(eastZ, northZ) * 180) / Math.PI + 360) % 360;
@@ -1327,7 +1534,8 @@
 
     function applyCompassHeading(deg, sourceTag, isHardware = true) {
       if (deg === null || Number.isNaN(deg)) return;
-      myState.targetHeading = ((deg % 360) + 360) % 360;
+      myState.rawHeading = ((deg % 360) + 360) % 360;
+      myState.targetHeading = (myState.rawHeading + myState.compassOffset + 360) % 360;
       compassEngine.eventCount++;
       compassEngine.source = sourceTag;
       if (isHardware) {
@@ -1392,7 +1600,7 @@
             const deltaDeg = yawRad * (180 / Math.PI) * dt;
             if (Math.abs(deltaDeg) > 0.04 && Math.abs(deltaDeg) < 25) {
               compassEngine.lastGenericTs = now;
-              applyCompassHeading(myState.targetHeading + deltaDeg, item.tag, true);
+              applyCompassHeading(myState.rawHeading + deltaDeg, item.tag, true);
             }
           }
         });
@@ -1423,7 +1631,9 @@
     function handleOrientationEvent(e, isAbsoluteEvent) {
       const now = Date.now();
       if (typeof e.beta === "number" && !Number.isNaN(e.beta)) {
-        myState.pitch = e.beta;
+        // 直立看水平線 beta ≈ 90°；低頭 < 90°；抬頭 > 90°
+        myState.targetPitch = Math.max(15, Math.min(165, e.beta));
+        myState.pitch = myState.targetPitch;
       }
 
       if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
@@ -1468,7 +1678,7 @@
 
       const yawRate = myState.pitch > 45 ? -(r.gamma || 0) : -(r.alpha || 0);
       if (Math.abs(yawRate) > 0.5 && Math.abs(yawRate) < 420) {
-        applyCompassHeading(myState.targetHeading + yawRate * dt, "MOTION", true);
+        applyCompassHeading(myState.rawHeading + yawRate * dt, "MOTION", true);
       }
     }
 
@@ -1570,7 +1780,7 @@
           const medianShift = shifts[Math.floor(shifts.length / 2)];
           if (Math.abs(medianShift) >= 0.04) {
             const degPerPx = 72 / w;
-            applyCompassHeading(myState.targetHeading + medianShift * degPerPx, "CAM-FLOW", false);
+            applyCompassHeading(myState.rawHeading + medianShift * degPerPx, "CAM-FLOW", false);
           }
         }
       } catch (e) {}
@@ -1637,19 +1847,29 @@
 
     function bindTouchCompassDrag() {
       let lastX = 0;
+      let lastY = 0;
 
       gameContainer.addEventListener("pointerdown", e => {
         if (e.target.closest("button, input, #sensorModal, #leaderboardModal, #deathOverlay")) return;
         compassEngine.touchDragging = true;
         lastX = e.clientX;
+        lastY = e.clientY;
       });
 
       gameContainer.addEventListener("pointermove", e => {
         if (!compassEngine.touchDragging) return;
         const dx = e.clientX - lastX;
-        if (Math.abs(dx) < 1) return;
+        const dy = e.clientY - lastY;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
         lastX = e.clientX;
-        myState.targetHeading = (myState.targetHeading - dx * 0.35 + 360) % 360;
+        lastY = e.clientY;
+        myState.rawHeading = (myState.rawHeading - dx * 0.35 + 360) % 360;
+        myState.targetHeading = (myState.rawHeading + myState.compassOffset + 360) % 360;
+        // 若硬體陀螺儀未回傳，允許上下滑動調整 3D 俯仰角
+        if (Date.now() - compassEngine.lastHwTs > 1200) {
+          myState.targetPitch = Math.max(25, Math.min(155, myState.targetPitch + dy * 0.32));
+          myState.pitch = myState.targetPitch;
+        }
         compassEngine.source = "TOUCH";
       });
 
@@ -1737,8 +1957,7 @@
 
     // ==================== 戰術投擲（最遠 25m、依玩家面對方向） ====================
     function calculateThrowDistance() {
-      if (!myState.compassActive) return DEFAULT_THROW_DISTANCE;
-      const clampedPitch = Math.max(45, Math.min(105, myState.pitch));
+      const clampedPitch = Math.max(45, Math.min(105, myState.smoothPitch));
       const ratio = (clampedPitch - 45) / (105 - 45);
       const dist = MIN_THROW_DISTANCE + ratio * (MAX_THROW_DISTANCE - MIN_THROW_DISTANCE);
       return Math.round(Math.min(MAX_THROW_DISTANCE, Math.max(MIN_THROW_DISTANCE, dist)));
@@ -1909,28 +2128,37 @@
 
     function findLockedTarget() {
       const origin = getFallbackAnchorCoord();
+      const camElev = getCameraElevationDeg();
       let bestEnemy = null;
       let bestEnemyAngle = 999;
 
       for (const p of otherPlayers.values()) {
         if (p.uid === myState.uid || p.hp <= 0 || p.shieldOn) continue;
-        if (typeof p.lat !== "number" || typeof p.lng !== "number") continue;
-        const dist = getDistanceMeters(origin.lat, origin.lng, p.lat, p.lng);
+        const pLat = typeof p.renderLat === "number" ? p.renderLat : p.lat;
+        const pLng = typeof p.renderLng === "number" ? p.renderLng : p.lng;
+        if (typeof pLat !== "number" || typeof pLng !== "number") continue;
+        const dist = getDistanceMeters(origin.lat, origin.lng, pLat, pLng);
         if (dist > MAX_WEAPON_RANGE) continue;
 
-        const brng = getBearingDegrees(origin.lat, origin.lng, p.lat, p.lng);
-        const diff = Math.abs(normalizeAngleDiff(brng, myState.heading));
-        const lockCone = dist < 25 ? 20 : 10;
-        if (diff <= lockCone && diff < bestEnemyAngle) {
+        const brng = getBearingDegrees(origin.lat, origin.lng, pLat, pLng);
+        const diffH = normalizeAngleDiff(brng, myState.heading);
+        const deltaH = ((p.floor ?? 1) - myState.floor) * FLOOR_HEIGHT_METERS;
+        const targetElev = getTargetElevationDeg(dist, deltaH);
+        const diffV = targetElev - camElev;
+        // 3D 雙軸球面圓錐鎖定（同時檢查左右方位與上下俯仰）
+        const coneAngle = Math.hypot(diffH, diffV);
+        const lockCone = getDynamicEnemyLockCone(dist, p.accuracy);
+
+        if (coneAngle <= lockCone && coneAngle < bestEnemyAngle) {
           let blockedBySmoke = false;
           for (const sm of activeSmokes) {
-            if (segmentIntersectsSmoke(origin.lat, origin.lng, p.lat, p.lng, sm.lat, sm.lng, sm.radius)) {
+            if (segmentIntersectsSmoke(origin.lat, origin.lng, pLat, pLng, sm.lat, sm.lng, sm.radius)) {
               blockedBySmoke = true;
               break;
             }
           }
           if (!blockedBySmoke) {
-            bestEnemyAngle = diff;
+            bestEnemyAngle = coneAngle;
             bestEnemy = { type: "enemy", data: p, dist };
           }
         }
@@ -1947,9 +2175,13 @@
         const dist = getDistanceMeters(origin.lat, origin.lng, m.lat, m.lng);
         if (dist > MEDKIT_SHOOT_RANGE) continue;
         const brng = getBearingDegrees(origin.lat, origin.lng, m.lat, m.lng);
-        const diff = Math.abs(normalizeAngleDiff(brng, myState.heading));
-        if (diff <= 10 && diff < bestMedAngle) {
-          bestMedAngle = diff;
+        const diffH = normalizeAngleDiff(brng, myState.heading);
+        // 醫療包預設錨定於地面（相對鏡頭高度 -1.3m）
+        const medElev = getTargetElevationDeg(dist, -1.3);
+        const diffV = medElev - camElev;
+        const coneAngle = Math.hypot(diffH, diffV);
+        if (coneAngle <= 12 && coneAngle < bestMedAngle) {
+          bestMedAngle = coneAngle;
           bestMed = { type: "medkit", data: m, dist };
         }
       }
@@ -2146,6 +2378,9 @@
             deadUntil: myState.deadUntil,
             lat: myState.lat,
             lng: myState.lng,
+            accuracy: myState.accuracy,
+            altitude: myState.altitude,
+            floor: myState.floor,
             heading: Math.round(myState.heading),
             updatedAt: now
           },
@@ -2188,6 +2423,15 @@
             return;
           }
           if (p.updatedAt && now - p.updatedAt < 10 * 60 * 1000) {
+            // 保留上一幀的平滑插值座標，避免敵人標記因 GPS 跳動瞬移
+            const prev = otherPlayers.get(p.uid);
+            if (prev && typeof prev.renderLat === "number" && typeof prev.renderLng === "number") {
+              p.renderLat = prev.renderLat;
+              p.renderLng = prev.renderLng;
+            } else {
+              p.renderLat = p.lat;
+              p.renderLng = p.lng;
+            }
             otherPlayers.set(p.uid, p);
           } else {
             otherPlayers.delete(p.uid);
@@ -2407,7 +2651,9 @@
       }
 
       const degInt = Math.round(myState.heading) % 360;
-      headingText.textContent = `${String(degInt).padStart(3, "0")}° ${getCardinalText(degInt)}`;
+      const elevInt = Math.round(getCameraElevationDeg());
+      const elevStr = `${elevInt >= 0 ? "+" : ""}${elevInt}°`;
+      headingText.textContent = `${String(degInt).padStart(3, "0")}° ${getCardinalText(degInt)} · ${elevStr}`;
       compassDebugTag.textContent = `${compassEngine.source}:${compassEngine.eventCount % 1000}`;
     }
 
@@ -2520,10 +2766,34 @@
       const ctx = arOverlayCanvas.getContext("2d");
       ctx.clearRect(0, 0, w, h);
 
-      const fov = 66;
+      const fovH = 66;
+      const camElev = getCameraElevationDeg();
       const origin = getFallbackAnchorCoord();
       let isInsideAnySmoke = false;
 
+      // 1. 繪製 3D 戰術人工地平線與俯仰刻度（強化上下空間感）
+      const horizonProj = project3DToScreen(0, 0 - camElev, w, h, fovH);
+      if (horizonProj.sy > 78 && horizonProj.sy < h - 85) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.24)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.14, horizonProj.sy);
+        ctx.lineTo(w * 0.36, horizonProj.sy);
+        ctx.moveTo(w * 0.64, horizonProj.sy);
+        ctx.lineTo(w * 0.86, horizonProj.sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(52, 211, 153, 0.48)";
+        ctx.font = "9px Orbitron, sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText("0° HORIZON", w * 0.13, horizonProj.sy);
+        ctx.restore();
+      }
+
+      // 2. 繪製 3D 錨定地面的煙霧彈雲層
       for (let i = activeSmokes.length - 1; i >= 0; i--) {
         const sm = activeSmokes[i];
         if (now > sm.expiresAt) {
@@ -2539,12 +2809,16 @@
 
         const brng = getBearingDegrees(origin.lat, origin.lng, sm.lat, sm.lng);
         const angleDiff = normalizeAngleDiff(brng, myState.heading);
-        if (Math.abs(angleDiff) > fov * 0.85) continue;
+        const smokeElev = getTargetElevationDeg(dist, -0.6);
+        const elevDiff = smokeElev - camElev;
+        const proj = project3DToScreen(angleDiff, elevDiff, w, h, fovH);
 
-        const screenX = w / 2 + (angleDiff / (fov / 2)) * (w / 2);
-        const screenY = h * 0.52;
+        if (Math.abs(angleDiff) > fovH * 0.85 || Math.abs(elevDiff) > proj.fovV * 0.85) continue;
+
+        const screenX = proj.sx;
+        const screenY = proj.sy;
         const remainRatio = Math.min(1, (sm.expiresAt - now) / 4000);
-        const cloudRadiusPx = Math.max(36, Math.min(w * 0.58, (sm.radius / Math.max(8, dist)) * w * 1.15));
+        const cloudRadiusPx = Math.max(34, Math.min(w * 0.58, (sm.radius / Math.max(8, dist)) * w * 1.15));
 
         const grad = ctx.createRadialGradient(screenX, screenY, cloudRadiusPx * 0.12, screenX, screenY, cloudRadiusPx);
         grad.addColorStop(0, `rgba(215, 224, 234, ${0.86 * remainRatio})`);
@@ -2585,66 +2859,167 @@
         insideSmokeOverlay.classList.toggle("active", isInsideAnySmoke);
       }
 
+      // 3. 繪製 3D 貼地旋轉立方體醫療包（相對高度 -1.3m，近大遠小）
       for (const m of activeMedkits.values()) {
         if (!m.active) continue;
         const dist = getDistanceMeters(origin.lat, origin.lng, m.lat, m.lng);
         if (dist > 80) continue;
         const brng = getBearingDegrees(origin.lat, origin.lng, m.lat, m.lng);
         const angleDiff = normalizeAngleDiff(brng, myState.heading);
-        if (Math.abs(angleDiff) > fov / 2) continue;
+        const medElev = getTargetElevationDeg(dist, -1.3);
+        const elevDiff = medElev - camElev;
+        const proj = project3DToScreen(angleDiff, elevDiff, w, h, fovH);
 
-        const sx = w / 2 + (angleDiff / (fov / 2)) * (w / 2);
-        const sy = h * 0.5;
+        const outOfView = Math.abs(angleDiff) > fovH * 0.52 || Math.abs(elevDiff) > proj.fovV * 0.52;
+        if (outOfView) {
+          if (myState.hp < 100 && dist <= MEDKIT_SHOOT_RANGE) {
+            drawEdgeIndicator(ctx, w, h, angleDiff, elevDiff, `+ ${Math.round(dist)}m`, "#34d399");
+          }
+          continue;
+        }
+
+        const scale = getPerspectiveScale(dist, 22, 0.55, 1.9);
+        const halfSize = 15 * scale;
         const inShootRange = dist <= MEDKIT_SHOOT_RANGE;
+        const strokeColor = inShootRange ? "#34d399" : "#94a3b8";
+        const fillColor = inShootRange ? "rgba(16, 185, 129, 0.22)" : "rgba(15, 23, 42, 0.42)";
 
-        ctx.strokeStyle = inShootRange ? "#34d399" : "#94a3b8";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(sx - 18, sy - 18, 36, 36);
-        ctx.fillStyle = inShootRange ? "rgba(16, 185, 129, 0.25)" : "rgba(15, 23, 42, 0.45)";
-        ctx.fillRect(sx - 18, sy - 18, 36, 36);
+        // 地面投影橢圓陰影
+        ctx.fillStyle = "rgba(16, 185, 129, 0.18)";
+        ctx.beginPath();
+        ctx.ellipse(proj.sx, proj.sy + halfSize * 1.45, halfSize * 0.9, halfSize * 0.26, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-        ctx.fillStyle = inShootRange ? "#34d399" : "#cbd5e1";
-        ctx.font = "bold 18px sans-serif";
+        draw3DMedkitCube(ctx, proj.sx, proj.sy, halfSize, now, strokeColor, fillColor);
+
+        ctx.fillStyle = inShootRange ? "#6ee7b7" : "#cbd5e1";
+        ctx.font = `bold ${Math.max(10, Math.round(11 * Math.min(1.2, scale)))}px Orbitron, Noto Sans TC, sans-serif`;
         ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("+", sx, sy);
-
-        ctx.font = "bold 11px Orbitron, Noto Sans TC, sans-serif";
-        ctx.fillText(`醫療包 ${Math.round(dist)}m`, sx, sy + 28);
+        ctx.textBaseline = "top";
+        ctx.fillText(`醫療包 ${Math.round(dist)}m`, proj.sx, proj.sy + halfSize * 1.65);
       }
 
+      // 4. 繪製 3D 敵人戰術框（平滑 GPS 座標 + 樓層高度差 + 動態誤差掃描圈 + 透視縮放）
       for (const p of otherPlayers.values()) {
-        if (p.hp <= 0 || typeof p.lat !== "number") continue;
-        const dist = getDistanceMeters(origin.lat, origin.lng, p.lat, p.lng);
+        if (p.hp <= 0) continue;
+        const pLat = typeof p.renderLat === "number" ? p.renderLat : p.lat;
+        const pLng = typeof p.renderLng === "number" ? p.renderLng : p.lng;
+        if (typeof pLat !== "number" || typeof pLng !== "number") continue;
+
+        const dist = getDistanceMeters(origin.lat, origin.lng, pLat, pLng);
         if (dist > MAX_WEAPON_RANGE) continue;
-        const brng = getBearingDegrees(origin.lat, origin.lng, p.lat, p.lng);
-        const angleDiff = normalizeAngleDiff(brng, myState.heading);
-        if (Math.abs(angleDiff) > fov / 2) continue;
 
         let hiddenBySmoke = false;
         for (const sm of activeSmokes) {
-          if (segmentIntersectsSmoke(origin.lat, origin.lng, p.lat, p.lng, sm.lat, sm.lng, sm.radius)) {
+          if (segmentIntersectsSmoke(origin.lat, origin.lng, pLat, pLng, sm.lat, sm.lng, sm.radius)) {
             hiddenBySmoke = true;
             break;
           }
         }
         if (hiddenBySmoke) continue;
 
-        const sx = w / 2 + (angleDiff / (fov / 2)) * (w / 2);
-        const sy = h * 0.48;
+        const brng = getBearingDegrees(origin.lat, origin.lng, pLat, pLng);
+        const angleDiff = normalizeAngleDiff(brng, myState.heading);
+        const pFloor = p.floor ?? 1;
+        const deltaH = (pFloor - myState.floor) * FLOOR_HEIGHT_METERS;
+        const targetElev = getTargetElevationDeg(dist, deltaH);
+        const elevDiff = targetElev - camElev;
+        const proj = project3DToScreen(angleDiff, elevDiff, w, h, fovH);
+
+        const floorTag = pFloor !== myState.floor ? `[${formatFloorLabel(pFloor)}] ` : "";
         const color = p.shieldOn ? "#38bdf8" : "#ef4444";
 
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        const outOfView = Math.abs(angleDiff) > fovH * 0.52 || Math.abs(elevDiff) > proj.fovV * 0.52;
+        if (outOfView) {
+          drawEdgeIndicator(ctx, w, h, angleDiff, elevDiff, `${floorTag}${Math.round(dist)}m`, color);
+          continue;
+        }
+
+        const scale = getPerspectiveScale(dist, 24, 0.5, 2.0);
+        const boxHalf = 22 * scale;
+        const lockCone = getDynamicEnemyLockCone(dist, p.accuracy);
+        const errRadiusPx = Math.max(boxHalf + 4, Math.min(w * 0.24, (lockCone / (fovH / 2)) * (w / 2) * 0.7));
+        const isLocked = !p.shieldOn && Math.hypot(angleDiff, elevDiff) <= lockCone;
+
+        // 動態 GPS 誤差熱訊號虛線圈
+        ctx.save();
+        ctx.strokeStyle = p.shieldOn ? "rgba(56, 189, 248, 0.35)" : isLocked ? "rgba(239, 68, 68, 0.7)" : "rgba(239, 68, 68, 0.32)";
+        ctx.lineWidth = isLocked ? 1.8 : 1.2;
+        ctx.setLineDash([5, 5]);
         ctx.beginPath();
-        ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+        ctx.arc(proj.sx, proj.sy, errRadiusPx, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // 3D 立體四角戰術瞄準框
+        const corner = Math.max(6, boxHalf * 0.42);
+        ctx.strokeStyle = isLocked ? "#fca5a5" : color;
+        ctx.lineWidth = isLocked ? 2.6 : 2;
+        ctx.beginPath();
+        // 左上
+        ctx.moveTo(proj.sx - boxHalf, proj.sy - boxHalf + corner);
+        ctx.lineTo(proj.sx - boxHalf, proj.sy - boxHalf);
+        ctx.lineTo(proj.sx - boxHalf + corner, proj.sy - boxHalf);
+        // 右上
+        ctx.moveTo(proj.sx + boxHalf - corner, proj.sy - boxHalf);
+        ctx.lineTo(proj.sx + boxHalf, proj.sy - boxHalf);
+        ctx.lineTo(proj.sx + boxHalf, proj.sy - boxHalf + corner);
+        // 左下
+        ctx.moveTo(proj.sx - boxHalf, proj.sy + boxHalf - corner);
+        ctx.lineTo(proj.sx - boxHalf, proj.sy + boxHalf);
+        ctx.lineTo(proj.sx - boxHalf + corner, proj.sy + boxHalf);
+        // 右下
+        ctx.moveTo(proj.sx + boxHalf - corner, proj.sy + boxHalf);
+        ctx.lineTo(proj.sx + boxHalf, proj.sy + boxHalf);
+        ctx.lineTo(proj.sx + boxHalf, proj.sy + boxHalf - corner);
         ctx.stroke();
 
+        // 中心紅點
         ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(proj.sx, proj.sy, Math.max(2.5, 3.2 * scale), 0, Math.PI * 2);
+        ctx.fill();
+
+        // 血條
+        const barW = Math.max(36, boxHalf * 2.1);
+        const barH = 4;
+        const barY = proj.sy - boxHalf - 11;
+        const hpRatio = Math.max(0, Math.min(1, (p.hp ?? 100) / 100));
+        ctx.fillStyle = "rgba(2, 6, 23, 0.85)";
+        ctx.fillRect(proj.sx - barW / 2, barY, barW, barH);
+        ctx.fillStyle = color;
+        ctx.fillRect(proj.sx - barW / 2, barY, barW * hpRatio, barH);
+
+        // 名稱、樓層與距離文字
+        ctx.fillStyle = "#ffffff";
         ctx.font = "bold 11px Noto Sans TC, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(`${p.codename || "敵軍"} (${Math.round(dist)}m)`, sx, sy - 30);
-        ctx.fillText(p.shieldOn ? "🛡️ 保護中" : `HP ${p.hp}`, sx, sy + 34);
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`${floorTag}${p.codename || "敵軍"} (${Math.round(dist)}m)`, proj.sx, barY - 3);
+
+        ctx.fillStyle = p.shieldOn ? "#7dd3fc" : isLocked ? "#fecaca" : "#fca5a5";
+        ctx.font = "bold 10px Orbitron, Noto Sans TC, sans-serif";
+        ctx.textBaseline = "top";
+        ctx.fillText(p.shieldOn ? "🛡️ 保護中" : `HP ${p.hp}`, proj.sx, proj.sy + boxHalf + 6);
+      }
+
+      // 5. 更新中央準心 3D 鎖定即時回饋
+      if (!myState.losBlocked && !myState.shieldOn && now >= myState.deadUntil) {
+        const locked = findLockedTarget();
+        if (locked && locked.type === "enemy") {
+          crosshairSvg.setAttribute("class", "w-16 h-16 text-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.95)] transition-colors duration-100");
+          lockOnLabel.textContent = `LOCK · ${locked.data.codename || "敵軍"} ${Math.round(locked.dist)}m`;
+          lockOnLabel.className = "-mt-7 mb-1 px-2 py-0.5 rounded bg-red-600/90 border border-red-300 text-white text-[10px] font-hud font-bold tracking-wider whitespace-nowrap shadow-lg";
+        } else if (locked && locked.type === "medkit") {
+          crosshairSvg.setAttribute("class", "w-16 h-16 text-cyan-300 drop-shadow-[0_0_10px_rgba(34,211,238,0.95)] transition-colors duration-100");
+          lockOnLabel.textContent = `HEAL · 醫療包 ${Math.round(locked.dist)}m`;
+          lockOnLabel.className = "-mt-7 mb-1 px-2 py-0.5 rounded bg-emerald-600/90 border border-emerald-200 text-white text-[10px] font-hud font-bold tracking-wider whitespace-nowrap shadow-lg";
+        } else {
+          crosshairSvg.setAttribute("class", "w-16 h-16 text-emerald-400 drop-shadow-[0_0_6px_rgba(16,185,129,0.85)] transition-colors duration-100");
+          lockOnLabel.classList.add("hidden");
+        }
+      } else {
+        lockOnLabel.classList.add("hidden");
       }
     }
 
@@ -2690,6 +3065,20 @@
         updateCameraOpticalFlow(now);
         const diff = normalizeAngleDiff(myState.targetHeading, myState.heading);
         myState.heading = (myState.heading + diff * Math.min(1, dt * 12) + 360) % 360;
+
+        // 平滑 3D 俯仰角
+        const desiredPitch = Math.max(15, Math.min(165, myState.targetPitch + myState.pitchOffset));
+        myState.smoothPitch += (desiredPitch - myState.smoothPitch) * Math.min(1, dt * 12);
+
+        // 平滑插值所有敵人 GPS 座標（減少漂移跳動）
+        const gpsLerp = Math.min(1, dt * 3.5);
+        for (const p of otherPlayers.values()) {
+          if (typeof p.lat !== "number" || typeof p.lng !== "number") continue;
+          if (typeof p.renderLat !== "number") p.renderLat = p.lat;
+          if (typeof p.renderLng !== "number") p.renderLng = p.lng;
+          p.renderLat += (p.lat - p.renderLat) * gpsLerp;
+          p.renderLng += (p.lng - p.renderLng) * gpsLerp;
+        }
 
         if (myState.isReloading) {
           if (now >= myState.reloadEndAt) {
@@ -2873,6 +3262,73 @@
         leaderboardModal.classList.remove("hidden");
       });
       closeLeaderboardBtn.addEventListener("click", () => leaderboardModal.classList.add("hidden"));
+
+      // 3D 樓層快速切換（B2 ~ 10F）
+      const updateFloor = delta => {
+        myState.floor = Math.max(-2, Math.min(10, myState.floor + delta));
+        hudFloorText.textContent = formatFloorLabel(myState.floor);
+        saveLocalPlayerState();
+        syncMyPlayerToCloud(true);
+        showToast(`📍 已切換高度樓層：${formatFloorLabel(myState.floor)}`, "text-cyan-200 border-cyan-400/60", 1200);
+      };
+      floorDownBtn.addEventListener("click", () => updateFloor(-1));
+      floorUpBtn.addEventListener("click", () => updateFloor(1));
+
+      // 羅盤偏移滑桿與歸零
+      compassOffsetSlider.addEventListener("input", e => {
+        myState.compassOffset = Number(e.target.value);
+        compassOffsetVal.textContent = `${myState.compassOffset > 0 ? "+" : ""}${myState.compassOffset}°`;
+        myState.targetHeading = (myState.rawHeading + myState.compassOffset + 360) % 360;
+        saveLocalPlayerState();
+      });
+
+      resetCompassOffsetBtn.addEventListener("click", () => {
+        myState.compassOffset = 0;
+        compassOffsetSlider.value = "0";
+        compassOffsetVal.textContent = "0°";
+        myState.targetHeading = myState.rawHeading;
+        saveLocalPlayerState();
+        showToast("🧭 羅盤偏移已重設為 0°", "text-emerald-200 border-emerald-400/60", 1400);
+      });
+
+      // 一鍵面對面羅盤校準：將鏡頭正對最近敵人按下即可自動歸零
+      calibrateToEnemyBtn.addEventListener("click", () => {
+        if (myState.lat === null || myState.lng === null) {
+          showToast("尚未取得 GPS 定位，請稍候再校準", "text-amber-200 border-amber-400/60");
+          return;
+        }
+        let nearest = null;
+        let minDist = Infinity;
+        for (const p of otherPlayers.values()) {
+          if (p.hp <= 0 || typeof p.lat !== "number" || typeof p.lng !== "number") continue;
+          const d = getDistanceMeters(myState.lat, myState.lng, p.lat, p.lng);
+          if (d < minDist && d <= RADAR_MAX_RANGE) {
+            minDist = d;
+            nearest = p;
+          }
+        }
+        if (!nearest) {
+          showToast("600m 內找不到在線敵人可校準", "text-amber-200 border-amber-400/60");
+          return;
+        }
+        const trueBearing = getBearingDegrees(myState.lat, myState.lng, nearest.lat, nearest.lng);
+        const newOffset = Math.round(normalizeAngleDiff(trueBearing, myState.rawHeading));
+        myState.compassOffset = newOffset;
+        compassOffsetSlider.value = String(newOffset);
+        compassOffsetVal.textContent = `${newOffset > 0 ? "+" : ""}${newOffset}°`;
+        myState.targetHeading = (myState.rawHeading + newOffset + 360) % 360;
+        saveLocalPlayerState();
+        sensorModal.classList.add("hidden");
+        showToast(`🎯 已對準 ${nearest.codename || "敵人"} 完成校準 (偏移 ${newOffset > 0 ? "+" : ""}${newOffset}°)`, "text-emerald-200 border-emerald-400/70", 2600);
+      });
+
+      // 3D 水平仰角歸零
+      zeroPitchBtn.addEventListener("click", () => {
+        myState.pitchOffset = Math.round(90 - myState.targetPitch);
+        saveLocalPlayerState();
+        sensorModal.classList.add("hidden");
+        showToast("📐 已將目前手機角度設為 3D 水平線 (0°)", "text-cyan-200 border-cyan-400/70", 2000);
+      });
 
       bindTouchCompassDrag();
     }
