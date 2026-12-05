@@ -170,7 +170,7 @@
       <div class="flex flex-col items-center text-center mb-4">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-emerald-300 text-[11px] font-hud tracking-wider mb-3">
           <span id="serverDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="serverStatusText">GLOBAL SERVER v2.9 · ONLINE</span>
+          <span id="serverStatusText">GLOBAL SERVER v3.0 · ONLINE</span>
         </div>
 
         <div class="w-14 h-14 rounded-2xl bg-emerald-950/70 border border-emerald-400/50 flex items-center justify-center mb-2.5 shadow-lg shadow-emerald-900/40">
@@ -576,9 +576,15 @@
 
     /* ============================================================
        【GitHub Pages 獨立部署專用設定區】
-       申請免費 Firebase 後，將您的 firebaseConfig 貼在下方即可啟用全球多人即時連線。
        ============================================================ */
-    const USER_FIREBASE_CONFIG = null;
+    const USER_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
+      authDomain: "ar-ggo.firebaseapp.com",
+      projectId: "ar-ggo",
+      storageBucket: "ar-ggo.firebasestorage.app",
+      messagingSenderId: "706225586807",
+      appId: "1:706225586807:web:af7f6e44acd6e60a8afc72"
+    };
 
     // ==================== 遊戲常數設定 ====================
     const MAX_WEAPON_RANGE = 150;
@@ -770,14 +776,14 @@
           auth = getAuth(app);
           db = getFirestore(app);
           firebaseReady = true;
-          serverStatusText.textContent = "GLOBAL SERVER v2.9 · ONLINE";
+          serverStatusText.textContent = "GLOBAL SERVER v3.0 · ONLINE";
         } else {
           firebaseReady = false;
-          serverStatusText.textContent = "LOCAL AR v2.9 · READY";
+          serverStatusText.textContent = "LOCAL AR v3.0 · READY";
         }
       } catch (err) {
         firebaseReady = false;
-        serverStatusText.textContent = "LOCAL AR v2.9 · READY";
+        serverStatusText.textContent = "LOCAL AR v3.0 · READY";
       }
     }
 
@@ -1929,7 +1935,7 @@
 
         const brng = getBearingDegrees(origin.lat, origin.lng, p.lat, p.lng);
         const diff = Math.abs(normalizeAngleDiff(brng, myState.heading));
-        const lockCone = dist < 25 ? 16 : 10;
+        const lockCone = dist < 25 ? 20 : 10;
         if (diff <= lockCone && diff < bestEnemyAngle) {
           let blockedBySmoke = false;
           for (const sm of activeSmokes) {
@@ -2166,18 +2172,32 @@
     function subscribeCloudWorld() {
       if (!firebaseReady || !db) return;
 
+      const handleSnapshotError = err => {
+        console.error("雲端同步錯誤:", err);
+        if (err?.code === "permission-denied") {
+          showToast("⚠️ 資料庫權限未開啟：請在 Firebase Firestore 選擇「測試模式」", "text-red-200 border-red-500/80", 4500);
+        }
+      };
+
       unsubPlayers = onSnapshot(collection(db, "players"), snap => {
         const now = Date.now();
         snap.forEach(d => {
           const p = d.data();
           if (p.uid === myState.uid) {
             if (typeof p.hp === "number" && p.hp < myState.hp) {
+              const lostHp = myState.hp - p.hp;
               myState.hp = p.hp;
               damageVignette.classList.add("active");
               setTimeout(() => damageVignette.classList.remove("active"), 350);
+              if (navigator.vibrate) navigator.vibrate([120, 50, 120]);
+              playSFX("hit");
               if (myState.hp <= 0 && now >= myState.deadUntil) {
                 triggerDeath(`你已被 ${p.lastHitBy || "敵方特戰"} 擊殺。`);
+                showToast(`☠️ 遭到 ${p.lastHitBy || "敵方特戰"} 擊殺！`, "text-red-200 border-red-500/80", 3500);
+              } else {
+                showToast(`💥 遭到 ${p.lastHitBy || "敵方特戰"} 擊中 (-${lostHp} HP)`, "text-red-200 border-red-400/70", 2000);
               }
+              saveLocalPlayerState();
               updateHudUI();
             }
             return;
@@ -2188,14 +2208,14 @@
             otherPlayers.delete(p.uid);
           }
         });
-      });
+      }, handleSnapshotError);
 
       unsubMedkits = onSnapshot(collection(db, "medkits"), snap => {
         snap.forEach(d => {
           const m = d.data();
           activeMedkits.set(m.id || d.id, m);
         });
-      });
+      }, handleSnapshotError);
 
       unsubEffects = onSnapshot(collection(db, "tactical_effects"), snap => {
         const now = Date.now();
@@ -2214,7 +2234,7 @@
             }
           }
         });
-      });
+      }, handleSnapshotError);
     }
 
     function renderLeaderboard() {
@@ -2673,7 +2693,6 @@
     }
 
     function animationLoop(ts) {
-      // 永遠先預約下一幀，確保迴圈絕不因單次例外而中斷
       requestAnimationFrame(animationLoop);
 
       try {
@@ -2687,7 +2706,6 @@
         const diff = normalizeAngleDiff(myState.targetHeading, myState.heading);
         myState.heading = (myState.heading + diff * Math.min(1, dt * 12) + 360) % 360;
 
-        // 即時更新 3 秒換彈進度條與完成判定
         if (myState.isReloading) {
           if (now >= myState.reloadEndAt) {
             finishReload();
@@ -2799,6 +2817,10 @@
       } catch (err) {
         if (method !== "guest" && !firebaseReady) {
           showLoginError("目前為本機測試模式，請貼入 Firebase 設定以啟用外部帳號登入，或改用遊客登入。");
+        } else if (err?.code === "auth/operation-not-allowed" || err?.code === "auth/admin-restricted-operation") {
+          showLoginError("尚未開啟登入驗證：請回到 Firebase → Authentication → Sign-in method 啟用「匿名」登入後再試。");
+        } else if (err?.code === "auth/unauthorized-domain") {
+          showLoginError("網域未授權：請在 Firebase → Authentication → 設定 → 已授權網域，加入 zx589800-collab.github.io。");
         } else {
           showLoginError(`登入失敗：${err.message || "請稍後再試"}`);
         }
@@ -2889,6 +2911,13 @@
           updateHudUI();
         }
       }, 1000);
+
+      // 每 5 秒定時發送在線心跳，確保原地不動時對手雷達仍可穩定看見
+      setInterval(() => {
+        if (myState.inGame && myState.lat !== null && myState.lng !== null) {
+          syncMyPlayerToCloud(true);
+        }
+      }, 5000);
 
       requestAnimationFrame(animationLoop);
     }
