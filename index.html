@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v5.9 3D · 全球實境戰術獵殺</title>
+  <title>GLOBAL AR HUNT v6.1 3D · 全球實境戰術獵殺</title>
   <meta name="theme-color" content="#040911" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -116,8 +116,8 @@
     }
 
     .server-dot.local {
-      background: #f59e0b;
-      box-shadow: 0 0 10px #f59e0b;
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
     }
 
     @keyframes pulseDot {
@@ -1090,7 +1090,7 @@
       <div class="badge-row">
         <div class="server-badge">
           <span id="server-dot" class="server-dot"></span>
-          <span id="server-badge-text">GLOBAL SERVER v5.9 3D · ONLINE</span>
+          <span id="server-badge-text">GLOBAL SERVER v6.1 3D · ONLINE</span>
         </div>
       </div>
 
@@ -1105,9 +1105,9 @@
             <line x1="19" y1="12" x2="22" y2="12"></line>
           </svg>
         </div>
-        <h1 class="game-title">GLOBAL AR HUNT<br/>v5.9 3D</h1>
+        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.1 3D</h1>
         <div class="game-subtitle">全球實境戰術獵殺</div>
-        <div class="game-tags">保護裝置 · 5大槍械 · 強化煙閃 · 防多重登入</div>
+        <div class="game-tags">3D 防抖羅盤 · 保護裝置 · 5大槍械 · 防多重登入</div>
       </div>
 
       <!-- 反假造定位檢測 -->
@@ -1169,17 +1169,6 @@
           <span><strong>反作弊與防多重登入</strong>：陣亡鎖定 <strong>5 分鐘</strong>；同手機 <strong>1 小時內僅限登入 1 個帳號</strong>，同帳號於他機登入時自動踢除舊連線。</span>
         </li>
       </ul>
-
-      <!-- 若未填寫 Firebase apiKey，可於此快速輸入或直接以本機模式測試 -->
-      <details id="fb-config-panel" class="fb-config-box hidden">
-        <summary>☁️ Firebase 多人連線設定（目前為單機測試模式）</summary>
-        <p style="margin:6px 0 8px;line-height:1.45;">
-          如需開啟跨手機多人連線與 Google 登入，請貼上你的 Firebase <code style="color:#a5f3fc;">ar-ggo</code> 專案 <strong>apiKey</strong> 與 <strong>appId</strong>（或直接貼在程式碼頂部 <code style="color:#a5f3fc;">MANUAL_FIREBASE_CONFIG</code>）。
-        </p>
-        <input id="fb-apikey-input" class="text-input" style="padding:8px 10px;font-size:12px;margin-bottom:6px;" placeholder="貼上 apiKey (例如 AIzaSy...)" />
-        <input id="fb-appid-input" class="text-input" style="padding:8px 10px;font-size:12px;margin-bottom:8px;" placeholder="貼上 appId (例如 1:706225586807:web:...)" />
-        <button id="btn-save-fb" class="modal-btn emerald" style="margin-bottom:0;" type="button">儲存並重新連線 Firebase</button>
-      </details>
     </div>
   </section>
 
@@ -1463,15 +1452,16 @@
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // =========================================================================
-    // 0. Firebase 設定（如要部署至 GitHub Pages 多人連線，請填入 ar-ggo 的 apiKey 與 appId）
+    // 0. Firebase 全球連線設定（純被動自動連線，無單機模式）
+    //    請填入你的 Firebase ar-ggo 專案 apiKey 與 appId（填完後所有玩家開啟即自動連線）
     // =========================================================================
-    const MANUAL_FIREBASE_CONFIG = {
-      apiKey: "",
+    const FIREBASE_CONFIG = {
+      apiKey: "請貼上你的_ar-ggo_apiKey",
       authDomain: "ar-ggo.firebaseapp.com",
       projectId: "ar-ggo",
       storageBucket: "ar-ggo.firebasestorage.app",
       messagingSenderId: "706225586807",
-      appId: ""
+      appId: "請貼上你的_ar-ggo_appId"
     };
 
     function resolveFirebaseConfig() {
@@ -1484,18 +1474,12 @@
           if (parsed && parsed.apiKey) return parsed;
         } catch (_) {}
       }
-      // 2) 若程式碼內有填入 apiKey，採用手動設定
-      if (MANUAL_FIREBASE_CONFIG.apiKey && MANUAL_FIREBASE_CONFIG.appId) {
-        return MANUAL_FIREBASE_CONFIG;
+      // 2) 使用程式碼內建的 ar-ggo 專案金鑰（全自動被動連線）
+      const hasValidKey = FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.includes('請貼上');
+      const hasValidApp = FIREBASE_CONFIG.appId && !FIREBASE_CONFIG.appId.includes('請貼上');
+      if (hasValidKey && hasValidApp) {
+        return FIREBASE_CONFIG;
       }
-      // 3) 檢查使用者是否曾透過登入頁設定面板儲存於 localStorage
-      try {
-        const savedKey = localStorage.getItem('ar_fb_apikey') || '';
-        const savedAppId = localStorage.getItem('ar_fb_appid') || '';
-        if (savedKey && savedAppId) {
-          return { ...MANUAL_FIREBASE_CONFIG, apiKey: savedKey, appId: savedAppId };
-        }
-      } catch (_) {}
       return null;
     }
 
@@ -1512,7 +1496,7 @@
         db = getFirestore(fbApp);
         firebaseReady = true;
       } catch (err) {
-        console.warn('Firebase 初始化失敗，將切換至單機測試模式:', err);
+        console.error('Firebase 初始化失敗:', err);
         firebaseReady = false;
       }
     }
@@ -1652,8 +1636,11 @@
       gpsCheckDone: false,
 
       rawHeading: 0,
+      targetHeading: 0,
       compassOffset: Number(localStorage.getItem('ar_compass_offset') || 0),
       pitch: 0,
+      targetPitch: 0,
+      gyroInitialized: false,
       hasGyro: false,
       floor: 1,
       radarRangeIdx: 1,
@@ -1738,10 +1725,6 @@
       codenameInput: document.getElementById('codename-input'),
       btnGuestLogin: document.getElementById('btn-guest-login'),
       btnGoogleLogin: document.getElementById('btn-google-login'),
-      fbConfigPanel: document.getElementById('fb-config-panel'),
-      fbApikeyInput: document.getElementById('fb-apikey-input'),
-      fbAppidInput: document.getElementById('fb-appid-input'),
-      btnSaveFb: document.getElementById('btn-save-fb'),
 
       gameScreen: document.getElementById('game-screen'),
       cameraVideo: document.getElementById('camera-video'),
@@ -1839,30 +1822,38 @@
     const arCtx = el.arCanvas.getContext('2d');
     const radarCtx = el.radarCanvas.getContext('2d');
 
-    // 更新連線徽章狀態
+    // 更新連線徽章狀態（純線上模式：缺少金鑰時直接提示，不降級為單機模式）
     if (!firebaseReady) {
       el.serverDot.classList.add('local');
-      el.serverBadgeText.textContent = 'GLOBAL SERVER v5.9 3D · LOCAL MODE';
-      el.fbConfigPanel.classList.remove('hidden');
+      el.serverBadgeText.textContent = 'GLOBAL SERVER v6.1 3D · 等待金鑰';
+      el.btnGuestLogin.disabled = true;
+      el.btnGoogleLogin.disabled = true;
+      el.loginError.textContent = '⚠️ 尚未在程式碼的 FIREBASE_CONFIG 填入 ar-ggo 的 apiKey 與 appId。請貼上金鑰後即可全自動被動連線（已移除單機模式）。';
+      el.loginError.classList.remove('hidden');
     }
 
     // =========================================================================
-    // 4. 數學與地理工具函式
+    // 4. 數學、地理與槍械數值工具函式
     // =========================================================================
-    const toRad = d => (d * Math.PI) / 180;
-    const toDeg = r => (r * 180) / Math.PI;
-    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-    const normDeg = d => ((d % 360) + 360) % 360;
-    const angleDiff = (a, b) => ((a - b + 540) % 360) - 180;
+    function toRad(d) { return (d * Math.PI) / 180; }
+    function toDeg(r) { return (r * 180) / Math.PI; }
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+    function normDeg(d) { return ((d % 360) + 360) % 360; }
+    function angleDiff(a, b) { return ((a - b + 540) % 360) - 180; }
+
+    function cardinalDir(deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(normDeg(deg) / 45) % 8];
+    }
 
     function haversineMeters(lat1, lng1, lat2, lng2) {
       const R = 6371000;
       const dLat = toRad(lat2 - lat1);
       const dLng = toRad(lng2 - lng1);
-      const s =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-      return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+      const s1 = Math.sin(dLat / 2);
+      const s2 = Math.sin(dLng / 2);
+      const a = s1 * s1 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * s2 * s2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     function bearingDeg(lat1, lng1, lat2, lng2) {
@@ -1875,43 +1866,28 @@
 
     function offsetLatLng(lat, lng, distM, brgDeg) {
       const R = 6371000;
-      const brg = toRad(brgDeg);
-      const lat1 = toRad(lat);
-      const lng1 = toRad(lng);
       const dr = distM / R;
-      const lat2 = Math.asin(
-        Math.sin(lat1) * Math.cos(dr) + Math.cos(lat1) * Math.sin(dr) * Math.cos(brg)
-      );
-      const lng2 =
-        lng1 +
-        Math.atan2(
-          Math.sin(brg) * Math.sin(dr) * Math.cos(lat1),
-          Math.cos(dr) - Math.sin(lat1) * Math.sin(lat2)
-        );
-      return { lat: toDeg(lat2), lng: toDeg(lng2) };
+      const th = toRad(brgDeg);
+      const p1 = toRad(lat);
+      const l1 = toRad(lng);
+      const p2 = Math.asin(Math.sin(p1) * Math.cos(dr) + Math.cos(p1) * Math.sin(dr) * Math.cos(th));
+      const l2 = l1 + Math.atan2(Math.sin(th) * Math.sin(dr) * Math.cos(p1), Math.cos(dr) - Math.sin(p1) * Math.sin(p2));
+      return { lat: toDeg(p2), lng: toDeg(l2) };
     }
 
     function formatMMSS(ms) {
-      const s = Math.max(0, Math.ceil(ms / 1000));
-      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      const sec = Math.max(0, Math.ceil(ms / 1000));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
     function formatFloor(f) {
-      if (f <= 0) return `B${Math.abs(f) + 1}`;
-      return `${f}F`;
+      return f <= 0 ? `B${1 - f}` : `${f}F`;
     }
 
     function floorToMeters(f) {
       return (f - 1) * FLOOR_HEIGHT_M;
-    }
-
-    function cardinalDir(deg) {
-      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-      return dirs[Math.round(normDeg(deg) / 45) % 8];
-    }
-
-    function getEffectiveHeading() {
-      return normDeg(state.rawHeading + state.compassOffset);
     }
 
     function getCurrentWeapon() {
@@ -1923,75 +1899,97 @@
       return w.zooms[state.zoomIdx] || 1;
     }
 
-    // 距離傷害遞減計算（越近傷害越高，超出 maxRange 回傳 0）
+    function getEffectiveHeading() {
+      return normDeg(state.rawHeading + state.compassOffset);
+    }
+
     function calcWeaponDamage(weapon, distM) {
       if (distM > weapon.maxRange) return 0;
-      const t = clamp(distM / weapon.maxRange, 0, 1);
-      return Math.round(weapon.maxDmg - t * (weapon.maxDmg - weapon.minDmg));
+      const ratio = clamp(distM / weapon.maxRange, 0, 1);
+      return Math.round(weapon.maxDmg - ratio * (weapon.maxDmg - weapon.minDmg));
     }
 
-    // 近大遠小透視縮放
     function calcPerspectiveScale(distM) {
-      const zoom = getCurrentZoom();
-      return clamp((38 / Math.max(distM, 6)) * Math.pow(zoom, 0.72), 0.32, 2.8);
+      const base = 32 / Math.max(distM, 4);
+      return clamp(base * Math.pow(getCurrentZoom(), 0.7), 0.32, 2.6);
     }
 
     // =========================================================================
-    // 5. Web Audio API 戰術音效
+    // 5. UI 提示與錯誤顯示
     // =========================================================================
-    let audioCtx = null;
-    function ensureAudio() {
-      if (!state.soundOn) return null;
-      try {
-        if (!audioCtx) {
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          if (Ctx) audioCtx = new Ctx();
-        }
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
-        return audioCtx;
-      } catch (_) {
-        return null;
+    function showToast(msg, type = 'info', durMs = 2200) {
+      if (!el.toastWrap) return;
+      const item = document.createElement('div');
+      item.className = `toast-item toast-${type}`;
+      item.textContent = msg;
+      el.toastWrap.appendChild(item);
+      setTimeout(() => {
+        item.style.opacity = '0';
+        item.style.transform = 'translateY(-6px)';
+        setTimeout(() => item.remove(), 260);
+      }, durMs);
+    }
+
+    function showLoginError(msg) {
+      if (!msg) {
+        el.loginError.textContent = '';
+        el.loginError.classList.add('hidden');
+      } else {
+        el.loginError.textContent = msg;
+        el.loginError.classList.remove('hidden');
       }
     }
 
+    // =========================================================================
+    // 6. Web Audio API 戰術音效
+    // =========================================================================
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!state.soundOn) return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
     const sfx = {
-      shoot(weaponId) {
+      shoot(wid) {
         const ctx = ensureAudio();
         if (!ctx) return;
         const now = ctx.currentTime;
-        const isHeavy = weaponId === 'sniper';
-        const isLight = weaponId === 'pistol' || weaponId === 'smg';
-        const dur = isHeavy ? 0.28 : (isLight ? 0.08 : 0.13);
-
-        const bufLen = Math.floor(ctx.sampleRate * dur);
-        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < bufLen; i++) {
-          d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.26));
+        const dur = wid === 'sniper' ? 0.24 : (wid === 'lmg' ? 0.14 : 0.1);
+        const bufSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.25));
         }
         const noise = ctx.createBufferSource();
         noise.buffer = buf;
         const filter = ctx.createBiquadFilter();
         filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(isHeavy ? 520 : (isLight ? 1500 : 980), now);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(isHeavy ? 0.48 : 0.28, now);
-        g.gain.exponentialRampToValueAtTime(0.005, now + dur);
-        noise.connect(filter).connect(g).connect(ctx.destination);
+        filter.frequency.setValueAtTime(wid === 'sniper' ? 680 : (wid === 'smg' ? 1450 : 1050), now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(wid === 'sniper' ? 0.42 : 0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.005, now + dur);
+        noise.connect(filter).connect(gain).connect(ctx.destination);
         noise.start(now);
 
         const osc = ctx.createOscillator();
         const og = ctx.createGain();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(isHeavy ? 130 : (isLight ? 240 : 175), now);
-        osc.frequency.exponentialRampToValueAtTime(36, now + dur * 0.85);
-        og.gain.setValueAtTime(isHeavy ? 0.4 : 0.2, now);
-        og.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.frequency.setValueAtTime(wid === 'sniper' ? 140 : 210, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + dur * 0.8);
+        og.gain.setValueAtTime(wid === 'sniper' ? 0.34 : 0.2, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.85);
         osc.connect(og).connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + dur + 0.02);
+        osc.stop(now + dur * 0.9);
       },
       hit() {
         const ctx = ensureAudio();
@@ -2002,11 +2000,11 @@
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(1250, now);
         osc.frequency.exponentialRampToValueAtTime(1850, now + 0.06);
-        g.gain.setValueAtTime(0.2, now);
+        g.gain.setValueAtTime(0.22, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
         osc.connect(g).connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.08);
+        osc.stop(now + 0.075);
       },
       kill() {
         const ctx = ensureAudio();
@@ -2016,12 +2014,12 @@
           const osc = ctx.createOscillator();
           const g = ctx.createGain();
           osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + i * 0.065);
-          g.gain.setValueAtTime(0.18, now + i * 0.065);
-          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.14);
+          osc.frequency.setValueAtTime(freq, now + i * 0.07);
+          g.gain.setValueAtTime(0.2, now + i * 0.07);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.16);
           osc.connect(g).connect(ctx.destination);
-          osc.start(now + i * 0.065);
-          osc.stop(now + i * 0.065 + 0.16);
+          osc.start(now + i * 0.07);
+          osc.stop(now + i * 0.07 + 0.17);
         });
       },
       hurt() {
@@ -2031,7 +2029,7 @@
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(155, now);
+        osc.frequency.setValueAtTime(150, now);
         osc.frequency.linearRampToValueAtTime(60, now + 0.22);
         g.gain.setValueAtTime(0.28, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
@@ -2039,72 +2037,37 @@
         osc.start(now);
         osc.stop(now + 0.25);
       },
+      heal() {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        [523, 659, 784].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.06);
+          g.gain.setValueAtTime(0.16, now + i * 0.06);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.18);
+          osc.connect(g).connect(ctx.destination);
+          osc.start(now + i * 0.06);
+          osc.stop(now + i * 0.06 + 0.19);
+        });
+      },
       reload() {
         const ctx = ensureAudio();
         if (!ctx) return;
         const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(520, now);
-        osc.frequency.setValueAtTime(740, now + 0.07);
-        g.gain.setValueAtTime(0.08, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.15);
-      },
-      rocketBoom() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const bufLen = Math.floor(ctx.sampleRate * 0.65);
-        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < bufLen; i++) {
-          d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.32));
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        const lp = ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(340, now);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.6, now);
-        g.gain.exponentialRampToValueAtTime(0.004, now + 0.65);
-        src.connect(lp).connect(g).connect(ctx.destination);
-        src.start(now);
-      },
-      flash(intensity = 1) {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const bufLen = Math.floor(ctx.sampleRate * 0.28);
-        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < bufLen; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.25));
-        }
-        const noise = ctx.createBufferSource();
-        noise.buffer = buf;
-        const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.45 * intensity, now);
-        ng.gain.exponentialRampToValueAtTime(0.005, now + 0.28);
-        noise.connect(ng).connect(ctx.destination);
-        noise.start(now);
-
-        const ringDur = 1.1 + intensity * 2.1;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(3850, now);
-        osc.frequency.linearRampToValueAtTime(3250, now + ringDur);
-        g.gain.setValueAtTime(0.22 * intensity, now);
-        g.gain.setValueAtTime(0.18 * intensity, now + ringDur * 0.45);
-        g.gain.exponentialRampToValueAtTime(0.0008, now + ringDur);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + ringDur + 0.05);
+        [420, 620].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(freq, now + i * 0.12);
+          g.gain.setValueAtTime(0.08, now + i * 0.12);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.08);
+          osc.connect(g).connect(ctx.destination);
+          osc.start(now + i * 0.12);
+          osc.stop(now + i * 0.12 + 0.09);
+        });
       },
       shieldOn() {
         const ctx = ensureAudio();
@@ -2113,13 +2076,13 @@
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(240, now);
-        osc.frequency.exponentialRampToValueAtTime(620, now + 0.22);
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.24);
         g.gain.setValueAtTime(0.18, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
         osc.connect(g).connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.26);
+        osc.stop(now + 0.27);
       },
       shieldOff() {
         const ctx = ensureAudio();
@@ -2128,13 +2091,13 @@
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(480, now);
-        osc.frequency.exponentialRampToValueAtTime(190, now + 0.16);
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(210, now + 0.18);
         g.gain.setValueAtTime(0.14, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
         osc.connect(g).connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.19);
+        osc.stop(now + 0.21);
       },
       shieldBlock() {
         const ctx = ensureAudio();
@@ -2143,56 +2106,69 @@
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'square';
-        osc.frequency.setValueAtTime(300, now);
-        osc.frequency.exponentialRampToValueAtTime(140, now + 0.11);
-        g.gain.setValueAtTime(0.14, now);
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.1);
+        g.gain.setValueAtTime(0.11, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
         osc.connect(g).connect(ctx.destination);
         osc.start(now);
         osc.stop(now + 0.13);
       },
-      heal() {
+      flash(peak = 1) {
         const ctx = ensureAudio();
         if (!ctx) return;
         const now = ctx.currentTime;
-        [523, 659, 784].forEach((f, i) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(f, now + i * 0.06);
-          g.gain.setValueAtTime(0.15, now + i * 0.06);
-          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.14);
-          osc.connect(g).connect(ctx.destination);
-          osc.start(now + i * 0.06);
-          osc.stop(now + i * 0.06 + 0.15);
-        });
+        // 爆閃衝擊 + 高頻耳鳴
+        const dur = 0.22;
+        const bufSize = Math.floor(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.22));
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buf;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.35 * peak, now);
+        ng.gain.exponentialRampToValueAtTime(0.002, now + dur);
+        noise.connect(ng).connect(ctx.destination);
+        noise.start(now);
+
+        const ring = ctx.createOscillator();
+        const rg = ctx.createGain();
+        const ringDur = 1.6 + peak * 1.6;
+        ring.type = 'sine';
+        ring.frequency.setValueAtTime(3400, now);
+        rg.gain.setValueAtTime(0.09 * peak, now);
+        rg.gain.exponentialRampToValueAtTime(0.0008, now + ringDur);
+        ring.connect(rg).connect(ctx.destination);
+        ring.start(now);
+        ring.stop(now + ringDur + 0.05);
+      },
+      rocketBoom() {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const dur = 0.65;
+        const bufSize = Math.floor(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.35));
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(420, now);
+        filter.frequency.exponentialRampToValueAtTime(90, now + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.5, now);
+        g.gain.exponentialRampToValueAtTime(0.002, now + dur);
+        noise.connect(filter).connect(g).connect(ctx.destination);
+        noise.start(now);
       }
     };
-
-    // =========================================================================
-    // 6. UI 提示與錯誤顯示
-    // =========================================================================
-    function showToast(msg, tone = 'info', durMs = 2200) {
-      const div = document.createElement('div');
-      div.className = `toast-item toast-${tone}`;
-      div.textContent = msg;
-      el.toastWrap.appendChild(div);
-      setTimeout(() => {
-        div.style.opacity = '0';
-        div.style.transform = 'translateY(-8px)';
-        setTimeout(() => div.remove(), 260);
-      }, durMs);
-    }
-
-    function showLoginError(msg) {
-      if (!msg) {
-        el.loginError.classList.add('hidden');
-        el.loginError.textContent = '';
-        return;
-      }
-      el.loginError.textContent = msg;
-      el.loginError.classList.remove('hidden');
-    }
 
     // =========================================================================
     // 7. 反假造定位檢測（4 秒安全逾時，絕不卡死）
@@ -2294,7 +2270,8 @@
         const raw = localStorage.getItem(DEVICE_LOCK_KEY);
         if (!raw) return null;
         const data = JSON.parse(raw);
-        if (!data || !data.uid || !data.lockedUntil || data.lockedUntil <= Date.now()) {
+        // 自動清除舊版單機模式 (local-*) 殘留的裝置鎖定，避免升級後卡住無法登入
+        if (!data || !data.uid || String(data.uid).startsWith('local-') || !data.lockedUntil || data.lockedUntil <= Date.now()) {
           localStorage.removeItem(DEVICE_LOCK_KEY);
           return null;
         }
@@ -2683,22 +2660,73 @@
     function bindGyro() {
       if (gyroBound) return;
       gyroBound = true;
+
+      /**
+       * 使用 W3C Z-X'-Y'' 3D 旋轉矩陣將後置鏡頭光軸 [0, 0, -1] 轉換至世界座標 (ENU)：
+       *   E = 東方分量, N = 北方分量, U = 垂直向上分量
+       * 徹底解決手機直立握持 (beta ≈ 90°) 時，直接用 (360 - alpha) 產生的萬向節死鎖
+       * 與「上下晃動時目標左右亂跑」的問題。
+       */
       const onOrient = ev => {
-        let heading = null;
-        if (typeof ev.webkitCompassHeading === 'number' && !isNaN(ev.webkitCompassHeading)) {
-          heading = ev.webkitCompassHeading;
-        } else if (typeof ev.alpha === 'number' && !isNaN(ev.alpha)) {
-          heading = (360 - ev.alpha) % 360;
+        let nextHeading = null;
+        let nextPitch = null;
+
+        const hasAngles =
+          typeof ev.alpha === 'number' && !isNaN(ev.alpha) &&
+          typeof ev.beta === 'number' && !isNaN(ev.beta) &&
+          typeof ev.gamma === 'number' && !isNaN(ev.gamma);
+
+        if (hasAngles) {
+          const a = toRad(ev.alpha);
+          const b = toRad(ev.beta);
+          const g = toRad(ev.gamma);
+
+          const cA = Math.cos(a), sA = Math.sin(a);
+          const cB = Math.cos(b), sB = Math.sin(b);
+          const cG = Math.cos(g), sG = Math.sin(g);
+
+          // 後置鏡頭在裝置座標系為 [0, 0, -1]，經 Rz(a) * Rx(b) * Ry(g) 投影到 ENU 世界座標
+          const east = -cA * sG - sA * sB * cG;
+          const north = -sA * sG + cA * sB * cG;
+          const up = clamp(-cB * cG, -1, 1);
+
+          nextPitch = clamp(toDeg(Math.asin(up)), -75, 75);
+
+          // 只有當鏡頭不是幾乎垂直朝天/朝地 (|pitch| < ~80°) 時才更新水平方位，避免亂轉
+          const horizMag = Math.hypot(east, north);
+          if (horizMag >= 0.16) {
+            nextHeading = normDeg(toDeg(Math.atan2(east, north)));
+          }
         }
-        if (heading !== null) {
-          state.rawHeading = normDeg(heading);
+
+        // iOS Safari 的 webkitCompassHeading 已由系統內建傾斜補償，優先採用
+        if (typeof ev.webkitCompassHeading === 'number' && !isNaN(ev.webkitCompassHeading)) {
+          nextHeading = normDeg(ev.webkitCompassHeading);
+        }
+
+        if (nextHeading !== null) {
+          if (!state.gyroInitialized) {
+            state.rawHeading = nextHeading;
+            state.targetHeading = nextHeading;
+          } else {
+            state.targetHeading = nextHeading;
+          }
           state.hasGyro = true;
         }
-        if (typeof ev.beta === 'number' && !isNaN(ev.beta)) {
-          // 直立握持手機時 beta ≈ 90° -> pitch = 0°
-          state.pitch = clamp(ev.beta - 90, -65, 65);
+        if (nextPitch !== null) {
+          if (!state.gyroInitialized) {
+            state.pitch = nextPitch;
+            state.targetPitch = nextPitch;
+          } else {
+            state.targetPitch = nextPitch;
+          }
+        }
+        if (nextHeading !== null && nextPitch !== null) {
+          state.gyroInitialized = true;
         }
       };
+
+      // Android 優先監聽絕對方位 (deviceorientationabsolute)，避免磁北基準偏移
       if ('ondeviceorientationabsolute' in window) {
         window.addEventListener('deviceorientationabsolute', onOrient, true);
       } else {
@@ -2735,10 +2763,27 @@
             return;
           }
           const firstFix = !state.hasRealGps;
-          state.lat = pos.coords.latitude;
-          state.lng = pos.coords.longitude;
-          state.gpsAccuracy = Math.round(pos.coords.accuracy || 10);
-          state.hasRealGps = true;
+          const newLat = pos.coords.latitude;
+          const newLng = pos.coords.longitude;
+          const newAcc = Math.round(pos.coords.accuracy || 10);
+
+          if (firstFix) {
+            state.lat = newLat;
+            state.lng = newLng;
+            state.gpsAccuracy = newAcc;
+            state.hasRealGps = true;
+          } else {
+            // 室內 GPS 防抖濾波：忽略站在原地時 < 1.8m 的微小跳動，避免近距離補給包「你追我跑」
+            const moveDist = haversineMeters(state.lat, state.lng, newLat, newLng);
+            const accImproved = newAcc + 3 < state.gpsAccuracy;
+            if (moveDist >= 1.8 || accImproved) {
+              const smooth = moveDist > 12 ? 0.55 : 0.28;
+              state.lat += (newLat - state.lat) * smooth;
+              state.lng += (newLng - state.lng) * smooth;
+            }
+            state.gpsAccuracy = newAcc;
+          }
+
           el.gpsBadge.textContent = `GPS ±${state.gpsAccuracy}m`;
           el.setCoords.textContent = `${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`;
           el.setAcc.textContent = `±${state.gpsAccuracy}m`;
@@ -2749,31 +2794,34 @@
           }
         },
         () => {
-          el.gpsBadge.textContent = 'GPS 備援';
+          el.gpsBadge.textContent = 'GPS 訊號弱';
         },
         { enableHighAccuracy: true, maximumAge: 1500, timeout: 10000 }
       );
     }
 
-    // 單指拖曳螢幕轉動視角（無陀螺儀或桌面測試時超好用）
+    // 單指拖曳螢幕轉動視角（僅在裝置沒有陀螺儀時啟用，避免真實遊玩時誤觸拖偏）
     let dragActive = false;
     let lastDragX = 0;
     let lastDragY = 0;
     el.gameScreen.addEventListener('pointerdown', e => {
+      if (state.hasGyro) return;
       if (e.target.closest('button, .radar-circle, .weapon-strip, .floor-ctrl')) return;
       dragActive = true;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
     });
     window.addEventListener('pointermove', e => {
-      if (!dragActive || !state.loggedIn) return;
+      if (!dragActive || !state.loggedIn || state.hasGyro) return;
       const dx = e.clientX - lastDragX;
       const dy = e.clientY - lastDragY;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
       const sens = 0.24 / Math.pow(getCurrentZoom(), 0.5);
       state.rawHeading = normDeg(state.rawHeading - dx * sens);
+      state.targetHeading = state.rawHeading;
       state.pitch = clamp(state.pitch + dy * sens, -65, 65);
+      state.targetPitch = state.pitch;
     });
     window.addEventListener('pointerup', () => { dragActive = false; });
 
@@ -3859,7 +3907,7 @@
               <strong>#1 ${state.codename}（本機）</strong>
               <span class="font-hud" style="color:#facc15;">${state.kills} 殺</span>
             </div>
-            <div style="font-size:10.5px;color:#94a3b8;margin-top:4px;">目前為單機測試模式，設定 Firebase 後可查看全球玩家排名。</div>
+            <div style="font-size:10.5px;color:#94a3b8;margin-top:4px;">尚未連線至 Firebase 伺服器，請先完成 FIREBASE_CONFIG 金鑰設定。</div>
           </div>`;
         return;
       }
@@ -3937,6 +3985,20 @@
         attemptFireShot(now);
       }
 
+      // 陀螺儀角度低通平滑濾波 + 微小抖動死區（消除羅盤雜訊與晃動抖動）
+      if (state.hasGyro && state.gyroInitialized) {
+        const dH = angleDiff(state.targetHeading, state.rawHeading);
+        if (Math.abs(dH) > 0.35) {
+          const factorH = Math.abs(dH) > 25 ? 0.32 : 0.16;
+          state.rawHeading = normDeg(state.rawHeading + dH * factorH);
+        }
+        const dP = state.targetPitch - state.pitch;
+        if (Math.abs(dP) > 0.25) {
+          const factorP = Math.abs(dP) > 15 ? 0.35 : 0.2;
+          state.pitch = clamp(state.pitch + dP * factorP, -75, 75);
+        }
+      }
+
       const hd = Math.round(getEffectiveHeading());
       const pt = Math.round(state.pitch);
       el.headingReadout.textContent = `${String(hd).padStart(3, '0')}° ${cardinalDir(hd)} · ${pt >= 0 ? '+' : ''}${pt}°`;
@@ -3947,7 +4009,7 @@
     }
 
     // =========================================================================
-    // 16. 登入與登出流程
+    // 16. 登入與登出流程（純全球線上連線）
     // =========================================================================
     async function enterGame() {
       state.sessionStartMs = Date.now();
@@ -3969,11 +4031,11 @@
       el.loginScreen.classList.add('hidden');
       el.gameScreen.classList.remove('hidden');
 
-      el.setConnMode.textContent = firebaseReady ? 'Firebase 全球連線' : '單機測試模式';
-      el.setConnMode.style.color = firebaseReady ? '#34d399' : '#f59e0b';
+      el.setConnMode.textContent = 'Firebase 全球自動連線';
+      el.setConnMode.style.color = '#34d399';
       el.setUid.textContent = state.uid;
       el.setCoords.textContent = `${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`;
-      el.setAcc.textContent = state.hasRealGps ? `±${state.gpsAccuracy}m` : '備援定位';
+      el.setAcc.textContent = state.hasRealGps ? `±${state.gpsAccuracy}m` : '定位中...';
       el.compassOffsetSlider.value = String(state.compassOffset);
       el.compassOffsetLabel.textContent = `${state.compassOffset > 0 ? '+' : ''}${state.compassOffset}°`;
 
@@ -3998,27 +4060,20 @@
         if (state.loggedIn) syncSelfToCloud();
       }, HEARTBEAT_MS);
 
-      showToast(
-        firebaseReady
-          ? `✅ 已部署至全球戰場：${state.codename}`
-          : `✅ 已進入單機測試模式（可至 ⚙️ 開啟測試標靶）`,
-        'success',
-        2600
-      );
+      showToast(`✅ 已自動連線至全球戰場：${state.codename}`, 'success', 2400);
     }
 
     async function handleLogin(mode) {
       showLoginError('');
       ensureAudio();
 
-      if (state.spoofDetected) {
-        showLoginError(`🚫 無法部署：${state.spoofReason}`);
+      if (!firebaseReady || !auth) {
+        showLoginError('⚠️ 尚未設定 Firebase 金鑰（apiKey / appId），請先填入程式碼內的 FIREBASE_CONFIG。');
         return;
       }
 
-      if (mode === 'google' && !firebaseReady) {
-        showLoginError('目前為單機模式，請先展開下方「Firebase 多人連線設定」填入 apiKey 與 appId，或先使用「遊客登入」測試。');
-        el.fbConfigPanel.open = true;
+      if (state.spoofDetected) {
+        showLoginError(`🚫 無法部署：${state.spoofReason}`);
         return;
       }
 
@@ -4042,25 +4097,21 @@
         let resolvedName = fallbackName;
         let resolvedGuest = mode !== 'google';
 
-        if (firebaseReady && auth) {
-          if (mode === 'google') {
-            const res = await signInWithPopup(auth, new GoogleAuthProvider());
-            resolvedUid = res.user.uid;
-            resolvedName = inputName || res.user.displayName || fallbackName;
-            resolvedGuest = false;
-          } else {
-            const res = await signInAnonymously(auth);
-            resolvedUid = res.user.uid;
-            resolvedName = fallbackName;
-            resolvedGuest = true;
-          }
+        if (mode === 'google') {
+          const res = await signInWithPopup(auth, new GoogleAuthProvider());
+          resolvedUid = res.user.uid;
+          resolvedName = inputName || res.user.displayName || fallbackName;
+          resolvedGuest = false;
         } else {
-          resolvedUid = existingLock ? existingLock.uid : ('local-' + Math.random().toString(36).slice(2, 10));
+          const res = await signInAnonymously(auth);
+          resolvedUid = res.user.uid;
+          resolvedName = fallbackName;
+          resolvedGuest = true;
         }
 
         if (existingLock && existingLock.uid !== resolvedUid) {
           const remain = formatMMSS(existingLock.lockedUntil - Date.now());
-          if (firebaseReady && auth) await signOut(auth).catch(() => {});
+          await signOut(auth).catch(() => {});
           showLoginError(`🔒 防多帳保護：同手機 1 小時內僅限單一帳號（綁定「${existingLock.codename}」），剩餘 ${remain} 解鎖。`);
           updateDeviceLockUi();
           return;
@@ -4115,18 +4166,6 @@
     el.btnRecheckGps.addEventListener('click', checkAntiSpoofGps);
     el.btnGuestLogin.addEventListener('click', () => handleLogin('guest'));
     el.btnGoogleLogin.addEventListener('click', () => handleLogin('google'));
-
-    el.btnSaveFb.addEventListener('click', () => {
-      const k = el.fbApikeyInput.value.trim();
-      const a = el.fbAppidInput.value.trim();
-      if (!k || !a) {
-        showLoginError('請同時填入 apiKey 與 appId');
-        return;
-      }
-      localStorage.setItem('ar_fb_apikey', k);
-      localStorage.setItem('ar_fb_appid', a);
-      location.reload();
-    });
 
     el.radarBtn.addEventListener('click', () => {
       state.radarRangeIdx = (state.radarRangeIdx + 1) % RADAR_RANGES.length;
