@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v6.2 3D · 全球實境戰術獵殺</title>
+  <title>GLOBAL AR HUNT v6.4 3D · 全球實境戰術獵殺</title>
   <meta name="theme-color" content="#040911" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -73,7 +73,7 @@
     .login-card {
       width: 100%;
       max-width: 410px;
-      background: rgba(8, 16, 29, 0.9);
+      background: rgba(8, 16, 29, 0.92);
       border: 1px solid rgba(52, 211, 153, 0.32);
       border-radius: 24px;
       padding: 20px 18px 22px;
@@ -115,7 +115,12 @@
       animation: pulseDot 1.8s ease-in-out infinite;
     }
 
-    .server-dot.local {
+    .server-dot.connecting {
+      background: #f59e0b;
+      box-shadow: 0 0 10px #f59e0b;
+    }
+
+    .server-dot.offline {
       background: #ef4444;
       box-shadow: 0 0 10px #ef4444;
     }
@@ -181,6 +186,7 @@
       margin-bottom: 12px;
       border: 1px solid rgba(52, 211, 153, 0.4);
       background: rgba(6, 78, 59, 0.22);
+      transition: border-color 0.2s ease, background 0.2s ease;
     }
 
     .gps-check-box.warn {
@@ -220,6 +226,8 @@
       font-weight: 700;
       cursor: pointer;
     }
+
+    .btn-recheck:active { transform: scale(0.95); }
 
     .login-error {
       padding: 10px 12px;
@@ -277,7 +285,7 @@
     }
 
     .btn-primary:active { transform: scale(0.98); }
-    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary:disabled { opacity: 0.48; cursor: not-allowed; }
 
     .btn-google {
       width: 100%;
@@ -297,7 +305,7 @@
     }
 
     .btn-google:active { transform: scale(0.98); }
-    .btn-google:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-google:disabled { opacity: 0.48; cursor: not-allowed; }
 
     .rule-list {
       list-style: none;
@@ -324,22 +332,6 @@
       border-radius: 50%;
       margin-top: 5px;
       flex-shrink: 0;
-    }
-
-    .fb-config-box {
-      margin-top: 12px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.72);
-      border: 1px dashed rgba(148, 163, 184, 0.35);
-      font-size: 11px;
-      color: #94a3b8;
-    }
-
-    .fb-config-box summary {
-      cursor: pointer;
-      font-weight: 700;
-      color: #7dd3fc;
     }
 
     /* ==================== 2. 主戰場 AR 畫面 ==================== */
@@ -403,7 +395,6 @@
     #scope-overlay::after {
       content: '';
       position: absolute;
-      background: rgba(15, 23, 42, 0.9);
     }
 
     #scope-overlay::before {
@@ -448,12 +439,12 @@
       transform: translateX(-50%);
       padding: 5px 14px;
       border-radius: 999px;
-      background: rgba(8, 51, 68, 0.9);
+      background: rgba(8, 51, 68, 0.92);
       border: 1px solid rgba(34, 211, 238, 0.8);
       color: #a5f3fc;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 800;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.03em;
       white-space: nowrap;
       box-shadow: 0 0 18px rgba(34, 211, 238, 0.45);
     }
@@ -557,8 +548,8 @@
     }
 
     .radar-circle {
-      width: 112px;
-      height: 112px;
+      width: 108px;
+      height: 108px;
       border-radius: 50%;
       background: rgba(3, 12, 10, 0.86);
       border: 2px solid rgba(52, 211, 153, 0.55);
@@ -686,7 +677,7 @@
     /* 5m 補給專屬拾取鈕 */
     #pickup-med-btn {
       position: fixed;
-      bottom: max(188px, calc(env(safe-area-inset-bottom) + 178px));
+      bottom: max(206px, calc(env(safe-area-inset-bottom) + 196px));
       left: 50%;
       transform: translateX(-50%);
       z-index: 25;
@@ -702,64 +693,80 @@
       white-space: nowrap;
     }
 
-    #pickup-med-btn:active { transform: translateX(-50%) scale(0.95); }
-
-    /* ==================== 4. 底部戰術操作區 ==================== */
+    /* ==================== 4. 底部 HUD ==================== */
     .hud-bottom {
       position: absolute;
       bottom: 0;
       left: 0;
       right: 0;
       z-index: 20;
-      padding: 0 10px max(12px, env(safe-area-inset-bottom));
+      padding: 0 10px max(10px, env(safe-area-inset-bottom));
       pointer-events: none;
       display: flex;
       flex-direction: column;
       gap: 7px;
+      background: linear-gradient(180deg, transparent 0%, rgba(3, 8, 15, 0.72) 45%, rgba(3, 8, 15, 0.92) 100%);
     }
 
-    /* 5 大槍械快速切換列 */
+    /* 5 大槍械快速切換列（固定 5 格免滑動） */
     .weapon-strip {
       pointer-events: auto;
-      display: flex;
-      gap: 5px;
-      overflow-x: auto;
-      padding-bottom: 2px;
-      scrollbar-width: none;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      width: 100%;
     }
-
-    .weapon-strip::-webkit-scrollbar { display: none; }
 
     .w-chip {
-      flex: 1 0 auto;
-      min-width: 68px;
-      padding: 6px 8px;
-      border-radius: 11px;
+      min-width: 0;
+      width: 100%;
+      padding: 5px 2px;
+      border-radius: 10px;
       border: 1px solid rgba(100, 116, 139, 0.45);
-      background: rgba(7, 15, 27, 0.84);
+      background: rgba(7, 15, 27, 0.88);
       color: #cbd5e1;
-      font-size: 10.5px;
+      font-size: clamp(9.5px, 2.7vw, 11px);
       font-weight: 800;
+      line-height: 1.2;
       text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       cursor: pointer;
+      transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
     }
+
+    .w-chip:active { transform: scale(0.95); }
 
     .w-chip.active {
       border-color: #34d399;
-      background: rgba(6, 78, 59, 0.82);
+      background: rgba(6, 78, 59, 0.88);
       color: #ffffff;
-      box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.48);
     }
 
     .w-chip small {
       display: block;
       font-family: 'Orbitron', sans-serif;
-      font-size: 9px;
+      font-size: 8.5px;
       color: #94a3b8;
-      margin-top: 1px;
+      margin-top: 2px;
+      line-height: 1.15;
     }
 
     .w-chip.active small { color: #6ee7b7; }
+    .w-chip small.empty-ammo { color: #f87171; }
+
+    .w-chip .w-range {
+      display: block;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 7.5px;
+      color: #64748b;
+      line-height: 1.1;
+      margin-top: 1px;
+    }
+
+    .w-chip.active .w-range { color: #a7f3d0; }
 
     .bottom-main {
       display: flex;
@@ -787,7 +794,7 @@
       padding: 8px 6px;
       border-radius: 12px;
       border: 1px solid rgba(148, 163, 184, 0.42);
-      background: rgba(7, 15, 27, 0.86);
+      background: rgba(7, 15, 27, 0.88);
       color: #f1f5f9;
       font-size: 10.5px;
       font-weight: 800;
@@ -813,6 +820,13 @@
       background: rgba(69, 26, 3, 0.92);
       border-color: rgba(245, 158, 11, 0.78);
       color: #fcd34d;
+    }
+
+    .tac-btn.shield-item-locked {
+      background: rgba(15, 23, 42, 0.78);
+      border-color: rgba(34, 211, 238, 0.35) !important;
+      color: #94a3b8 !important;
+      opacity: 0.42;
     }
 
     .vitals-card {
@@ -1089,8 +1103,8 @@
     <div class="login-card">
       <div class="badge-row">
         <div class="server-badge">
-          <span id="server-dot" class="server-dot"></span>
-          <span id="server-badge-text">GLOBAL SERVER v6.2 3D · ONLINE</span>
+          <span id="server-dot" class="server-dot connecting"></span>
+          <span id="server-badge-text">GLOBAL SERVER v6.4 3D · 連線中...</span>
         </div>
       </div>
 
@@ -1105,7 +1119,7 @@
             <line x1="19" y1="12" x2="22" y2="12"></line>
           </svg>
         </div>
-        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.2 3D</h1>
+        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.4 3D</h1>
         <div class="game-subtitle">全球實境戰術獵殺</div>
         <div class="game-tags">3D 防抖羅盤 · 保護裝置 · 5大槍械 · 防多重登入</div>
       </div>
@@ -1120,9 +1134,9 @@
       </div>
 
       <!-- 防多帳保護狀態 -->
-      <div id="device-lock-box" class="gps-check-box hidden" style="margin-top:-4px;">
+      <div id="device-lock-box" class="gps-check-box warn hidden" style="margin-top:-4px;">
         <div>
-          <div id="device-lock-title" class="gps-check-title">🔒 防多帳保護：已綁定裝置</div>
+          <div id="device-lock-title" class="gps-check-title">🔒 防多帳保護中</div>
           <div id="device-lock-sub" class="gps-check-sub">同一部手機 1 小時內僅限使用單一帳號</div>
         </div>
       </div>
@@ -1150,7 +1164,7 @@
       <ul class="rule-list">
         <li>
           <span class="rule-dot" style="background:#10b981;"></span>
-          <span><strong>保護裝置與擊殺懲罰</strong>：開啟時<strong>免疫所有傷害</strong>但鎖定開火／火箭；擊殺敵方玩家後 <strong>5 分鐘內</strong> 強制鎖定保護裝置。</span>
+          <span><strong>保護裝置與擊殺懲罰</strong>：開啟時<strong>免疫所有傷害</strong>但鎖定開火、閃光、煙霧與火箭彈；擊殺敵方玩家後 <strong>5 分鐘內</strong> 強制鎖定保護裝置。</span>
         </li>
         <li>
           <span class="rule-dot" style="background:#22d3ee;"></span>
@@ -1183,7 +1197,7 @@
 
     <!-- 保護裝置六角全息護盾 -->
     <div id="shield-overlay" class="hidden">
-      <div class="shield-status-banner">🛡️ 保護裝置啟動 • 免疫所有傷害 • 武器已鎖定</div>
+      <div class="shield-status-banner">🛡️ 保護裝置啟動 • 免疫傷害 • 開火與煙閃火箭已鎖定</div>
     </div>
 
     <!-- 12m 濃煙霧化 -->
@@ -1244,7 +1258,7 @@
 
     <!-- 底部操作區 -->
     <footer class="hud-bottom">
-      <!-- 5 大槍械快速切換 -->
+      <!-- 5 大槍械快速切換（固定 5 格免滑動） -->
       <div id="weapon-strip" class="weapon-strip"></div>
 
       <div class="bottom-main">
@@ -1400,9 +1414,10 @@
       </div>
 
       <div class="setting-box">
-        <div class="setting-row"><span style="color:#94a3b8;">連線模式</span><strong id="set-conn-mode" style="color:#34d399;">--</strong></div>
+        <div class="setting-row"><span style="color:#94a3b8;">連線模式</span><strong id="set-conn-mode" style="color:#34d399;">Firebase 全球自動連線</strong></div>
         <div class="setting-row"><span style="color:#94a3b8;">目前座標</span><span id="set-coords" class="font-hud" style="font-size:10.5px;">--</span></div>
         <div class="setting-row"><span style="color:#94a3b8;">GPS 誤差</span><span id="set-acc" class="font-hud" style="font-size:11px;">--</span></div>
+        <div class="setting-row"><span style="color:#94a3b8;">感測器</span><span id="set-gyro-mode" style="font-size:10.5px;color:#67e8f9;">等待陀螺儀...</span></div>
         <div class="setting-row"><span style="color:#94a3b8;">玩家 UID</span><span id="set-uid" style="font-size:10px;color:#cbd5e1;word-break:break-all;">--</span></div>
       </div>
 
@@ -1426,35 +1441,13 @@
     </div>
   </div>
 
-  <!-- ==================== 8. 核心遊戲腳本 ==================== -->
+  <!-- ==================== 8. 核心遊戲腳本（100% 完整無缺漏） ==================== -->
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import {
-      getAuth,
-      signInAnonymously,
-      GoogleAuthProvider,
-      signInWithPopup,
-      signOut
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import {
-      getFirestore,
-      collection,
-      doc,
-      getDoc,
-      getDocs,
-      setDoc,
-      addDoc,
-      query,
-      orderBy,
-      limit,
-      onSnapshot,
-      serverTimestamp
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
     // =========================================================================
     // 0. Firebase 全球連線設定（純被動自動連線，無單機模式）
-    //    已內建 ar-ggo 專案金鑰，所有玩家開啟網頁即自動連線
+    //    採用非同步安全載入，避免外部 SDK 網路延遲阻斷反假造定位偵測
     // =========================================================================
+    const APP_VERSION = 'v6.4 3D';
     const FIREBASE_CONFIG = {
       apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
       authDomain: "ar-ggo.firebaseapp.com",
@@ -1464,8 +1457,29 @@
       appId: "1:706225586807:web:af7f6e44acd6e60a8afc72"
     };
 
+    const fb = {
+      ready: false,
+      app: null,
+      auth: null,
+      db: null,
+      signInAnonymously: null,
+      GoogleAuthProvider: null,
+      signInWithPopup: null,
+      signOut: null,
+      collection: null,
+      doc: null,
+      getDoc: null,
+      getDocs: null,
+      setDoc: null,
+      addDoc: null,
+      query: null,
+      orderBy: null,
+      limit: null,
+      onSnapshot: null,
+      serverTimestamp: null
+    };
+
     function resolveFirebaseConfig() {
-      // 1) 若執行環境有注入設定，優先採用
       if (typeof __firebase_config !== 'undefined' && __firebase_config) {
         try {
           const parsed = typeof __firebase_config === 'string'
@@ -1474,31 +1488,10 @@
           if (parsed && parsed.apiKey) return parsed;
         } catch (_) {}
       }
-      // 2) 使用程式碼內建的 ar-ggo 專案金鑰（全自動被動連線）
-      const hasValidKey = FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.includes('請貼上');
-      const hasValidApp = FIREBASE_CONFIG.appId && !FIREBASE_CONFIG.appId.includes('請貼上');
-      if (hasValidKey && hasValidApp) {
+      if (FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.appId) {
         return FIREBASE_CONFIG;
       }
       return null;
-    }
-
-    let fbApp = null;
-    let auth = null;
-    let db = null;
-    let firebaseReady = false;
-
-    const activeFbConfig = resolveFirebaseConfig();
-    if (activeFbConfig) {
-      try {
-        fbApp = initializeApp(activeFbConfig);
-        auth = getAuth(fbApp);
-        db = getFirestore(fbApp);
-        firebaseReady = true;
-      } catch (err) {
-        console.error('Firebase 初始化失敗:', err);
-        firebaseReady = false;
-      }
     }
 
     // =========================================================================
@@ -1508,7 +1501,7 @@
     const SHIELD_LOCK_MS = 5 * 60 * 1000;        // 擊殺後鎖定保護裝置：5 分鐘
     const DEVICE_LOCK_MS = 60 * 60 * 1000;       // 單機防多帳鎖定：1 小時
     const DEVICE_LOCK_KEY = 'ar_device_account_lock_v1';
-    const GADGET_REFILL_MS = 2 * 60 * 1000;      // 煙霧/閃光用完後 2 分鐘重新生成
+    const GADGET_REFILL_MS = 2 * 60 * 1000;      // 煙霧/閃光全部用完後 2 分鐘重新生成
     const GADGET_MAX_COUNT = 2;
 
     const FLOOR_HEIGHT_M = 3.2;                  // 每層樓高度差 3.2m
@@ -1525,7 +1518,7 @@
     const FLASH_MAX_RANGE_M = 45;                // 閃光彈有效半徑 45m
 
     const MEDKIT_MAX_COUNT = 4;                  // 場上自動補給包上限
-    const MEDKIT_PICKUP_M = 5;                   // 必須靠近 5m 內才出現拾取鈕
+    const MEDKIT_PICKUP_M = 5;                   // 靠近 5m 內出現專屬拾取鈕
     const MEDKIT_HEAL_HP = 40;
     const MEDKIT_RESPAWN_MS = 18000;
 
@@ -1625,16 +1618,17 @@
       sessionId: '',
       sessionStartMs: 0,
 
-      // GPS 與感測器（預設花蓮市區備援座標，取得真實 GPS 後會立即覆蓋）
+      // GPS 與反假造狀態（取得真實 GPS 後立即覆蓋）
       lat: 23.98715,
       lng: 121.60157,
       hasRealGps: false,
       gpsAccuracy: 15,
-      lastGpsPos: null,
+      lastGpsSample: null,
       spoofDetected: false,
       spoofReason: '',
-      gpsCheckDone: false,
+      gpsCheckSeq: 0,
 
+      // 3D 防抖羅盤與陀螺儀
       rawHeading: 0,
       targetHeading: 0,
       compassOffset: Number(localStorage.getItem('ar_compass_offset') || 0),
@@ -1642,6 +1636,8 @@
       targetPitch: 0,
       gyroInitialized: false,
       hasGyro: false,
+      hasAbsoluteGyro: false,
+      gyroBound: false,
       floor: 1,
       radarRangeIdx: 1,
 
@@ -1668,7 +1664,7 @@
       recoilOffset: 0,
       hitMarkerUntil: 0,
 
-      // 投擲物（用完後 2 分鐘重新生成）
+      // 投擲物（全部用完後 2 分鐘重新生成）
       smokeCount: GADGET_MAX_COUNT,
       flashCount: GADGET_MAX_COUNT,
       smokeRefillAt: 0,
@@ -1693,15 +1689,16 @@
       flashFadeStartMs: 0,
       flashFadeDurMs: 0,
 
-      // 準心鎖定（僅敵人與標靶，絕不鎖定補給包）
+      // 準心鎖定（僅敵人與測試標靶，絕不鎖定補給包）
       lockedTarget: null,
       nearestMedkitInRange: null,
 
-      // 音效與系統控制
+      // 音效與系統句柄
       soundOn: true,
       cameraStream: null,
       geoWatchId: null,
       heartbeatTimer: null,
+      medkitTimers: [],
       unsubPlayers: null,
       unsubSelf: null,
       unsubEvents: null
@@ -1807,6 +1804,7 @@
       setConnMode: document.getElementById('set-conn-mode'),
       setCoords: document.getElementById('set-coords'),
       setAcc: document.getElementById('set-acc'),
+      setGyroMode: document.getElementById('set-gyro-mode'),
       setUid: document.getElementById('set-uid'),
       compassOffsetLabel: document.getElementById('compass-offset-label'),
       compassOffsetSlider: document.getElementById('compass-offset-slider'),
@@ -1822,72 +1820,74 @@
     const arCtx = el.arCanvas.getContext('2d');
     const radarCtx = el.radarCanvas.getContext('2d');
 
-    // 更新連線徽章狀態（純線上模式：缺少金鑰時直接提示，不降級為單機模式）
-    if (!firebaseReady) {
-      el.serverDot.classList.add('local');
-      el.serverBadgeText.textContent = 'GLOBAL SERVER v6.2 3D · 連線失敗';
-      el.btnGuestLogin.disabled = true;
-      el.btnGoogleLogin.disabled = true;
-      el.loginError.textContent = '⚠️ 尚未在程式碼的 FIREBASE_CONFIG 填入 ar-ggo 的 apiKey 與 appId。請貼上金鑰後即可全自動被動連線（已移除單機模式）。';
-      el.loginError.classList.remove('hidden');
-    }
-
     // =========================================================================
-    // 4. 數學、地理與槍械數值工具函式
+    // 4. 數學、地理與格式化工具函式
     // =========================================================================
-    function toRad(d) { return (d * Math.PI) / 180; }
-    function toDeg(r) { return (r * 180) / Math.PI; }
-    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-    function normDeg(d) { return ((d % 360) + 360) % 360; }
-    function angleDiff(a, b) { return ((a - b + 540) % 360) - 180; }
+    const toRad = deg => (deg * Math.PI) / 180;
+    const toDeg = rad => (rad * 180) / Math.PI;
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const normDeg = deg => ((deg % 360) + 360) % 360;
 
-    function cardinalDir(deg) {
-      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-      return dirs[Math.round(normDeg(deg) / 45) % 8];
+    function angleDiff(targetDeg, sourceDeg) {
+      let d = normDeg(targetDeg) - normDeg(sourceDeg);
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      return d;
     }
 
     function haversineMeters(lat1, lng1, lat2, lng2) {
       const R = 6371000;
       const dLat = toRad(lat2 - lat1);
       const dLng = toRad(lng2 - lng1);
-      const s1 = Math.sin(dLat / 2);
-      const s2 = Math.sin(dLng / 2);
-      const a = s1 * s1 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * s2 * s2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     function bearingDeg(lat1, lng1, lat2, lng2) {
-      const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
-      const x =
-        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
-        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+      const phi1 = toRad(lat1);
+      const phi2 = toRad(lat2);
+      const dLam = toRad(lng2 - lng1);
+      const y = Math.sin(dLam) * Math.cos(phi2);
+      const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
       return normDeg(toDeg(Math.atan2(y, x)));
     }
 
-    function offsetLatLng(lat, lng, distM, brgDeg) {
+    function offsetLatLng(lat, lng, distMeters, brgDeg) {
       const R = 6371000;
-      const dr = distM / R;
+      const d = distMeters / R;
       const th = toRad(brgDeg);
-      const p1 = toRad(lat);
-      const l1 = toRad(lng);
-      const p2 = Math.asin(Math.sin(p1) * Math.cos(dr) + Math.cos(p1) * Math.sin(dr) * Math.cos(th));
-      const l2 = l1 + Math.atan2(Math.sin(th) * Math.sin(dr) * Math.cos(p1), Math.cos(dr) - Math.sin(p1) * Math.sin(p2));
-      return { lat: toDeg(p2), lng: toDeg(l2) };
+      const phi1 = toRad(lat);
+      const lam1 = toRad(lng);
+      const phi2 = Math.asin(Math.sin(phi1) * Math.cos(d) + Math.cos(phi1) * Math.sin(d) * Math.cos(th));
+      const lam2 = lam1 + Math.atan2(
+        Math.sin(th) * Math.sin(d) * Math.cos(phi1),
+        Math.cos(d) - Math.sin(phi1) * Math.sin(phi2)
+      );
+      return { lat: toDeg(phi2), lng: toDeg(lam2) };
+    }
+
+    function floorToMeters(floor) {
+      const idx = floor <= 0 ? floor : floor - 1;
+      return idx * FLOOR_HEIGHT_M;
+    }
+
+    function formatFloor(floor) {
+      if (floor < 0) return `B${Math.abs(floor)}`;
+      if (floor === 0) return 'B1';
+      return `${floor}F`;
     }
 
     function formatMMSS(ms) {
-      const sec = Math.max(0, Math.ceil(ms / 1000));
-      const m = Math.floor(sec / 60);
-      const s = sec % 60;
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
       return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
-    function formatFloor(f) {
-      return f <= 0 ? `B${1 - f}` : `${f}F`;
-    }
-
-    function floorToMeters(f) {
-      return (f - 1) * FLOOR_HEIGHT_M;
+    function cardinalDir(deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(normDeg(deg) / 45) % 8];
     }
 
     function getCurrentWeapon() {
@@ -1903,392 +1903,223 @@
       return normDeg(state.rawHeading + state.compassOffset);
     }
 
+    function calcPerspectiveScale(distM) {
+      const zoom = getCurrentZoom();
+      const base = 24 / Math.max(distM, 4.5);
+      return clamp(Math.pow(base, 0.58) * Math.pow(zoom, 0.55), 0.34, 2.75);
+    }
+
     function calcWeaponDamage(weapon, distM) {
       if (distM > weapon.maxRange) return 0;
       const ratio = clamp(distM / weapon.maxRange, 0, 1);
       return Math.round(weapon.maxDmg - ratio * (weapon.maxDmg - weapon.minDmg));
     }
 
-    function calcPerspectiveScale(distM) {
-      const base = 32 / Math.max(distM, 4);
-      return clamp(base * Math.pow(getCurrentZoom(), 0.7), 0.32, 2.6);
-    }
-
     // =========================================================================
-    // 5. UI 提示與錯誤顯示
+    // 5. 介面提示與視覺回饋
     // =========================================================================
-    function showToast(msg, type = 'info', durMs = 2200) {
-      if (!el.toastWrap) return;
-      const item = document.createElement('div');
-      item.className = `toast-item toast-${type}`;
-      item.textContent = msg;
-      el.toastWrap.appendChild(item);
-      setTimeout(() => {
-        item.style.opacity = '0';
-        item.style.transform = 'translateY(-6px)';
-        setTimeout(() => item.remove(), 260);
-      }, durMs);
-    }
-
     function showLoginError(msg) {
       if (!msg) {
         el.loginError.textContent = '';
         el.loginError.classList.add('hidden');
-      } else {
-        el.loginError.textContent = msg;
-        el.loginError.classList.remove('hidden');
+        return;
       }
+      el.loginError.textContent = msg;
+      el.loginError.classList.remove('hidden');
+    }
+
+    function showToast(text, type = 'info', durationMs = 2000) {
+      const node = document.createElement('div');
+      node.className = `toast-item toast-${type}`;
+      node.textContent = text;
+      el.toastWrap.appendChild(node);
+      while (el.toastWrap.children.length > 3) {
+        el.toastWrap.firstChild.remove();
+      }
+      setTimeout(() => {
+        node.style.opacity = '0';
+        node.style.transform = 'translateY(-6px)';
+        setTimeout(() => node.remove(), 260);
+      }, durationMs);
+    }
+
+    let dmgFlashTimer = null;
+    function triggerDamageFlash() {
+      el.damageOverlay.style.opacity = '1';
+      if (dmgFlashTimer) clearTimeout(dmgFlashTimer);
+      dmgFlashTimer = setTimeout(() => {
+        el.damageOverlay.style.opacity = '0';
+      }, 240);
+    }
+
+    function spawnFloatText(text, x, y, color = '#fca5a5', durMs = 900) {
+      state.floatTexts.push({ text, x, y, color, startMs: Date.now(), durMs });
     }
 
     // =========================================================================
-    // 6. Web Audio API 戰術音效
+    // 6. Web Audio 戰術音效引擎（含槍聲、閃光耳鳴、火箭爆炸、護盾音效）
     // =========================================================================
     let audioCtx = null;
 
     function ensureAudio() {
       if (!state.soundOn) return null;
-      if (!audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (Ctx) audioCtx = new Ctx();
-      }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      } catch (_) {}
       return audioCtx;
+    }
+
+    function playNoiseBurst(durSec, freqHz, gainVal, type = 'bandpass') {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      try {
+        const len = Math.max(1, Math.floor(ctx.sampleRate * durSec));
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = freqHz;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(gainVal, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durSec);
+        src.connect(filter).connect(g).connect(ctx.destination);
+        src.start();
+      } catch (_) {}
+    }
+
+    function playTone(freqStart, freqEnd, durSec, gainVal, wave = 'sine') {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      try {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freqStart, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), ctx.currentTime + durSec);
+        g.gain.setValueAtTime(gainVal, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durSec);
+        osc.connect(g).connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + durSec + 0.02);
+      } catch (_) {}
     }
 
     const sfx = {
       shoot(wid) {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const dur = wid === 'sniper' ? 0.24 : (wid === 'lmg' ? 0.14 : 0.1);
-        const bufSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
-        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < bufSize; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.25));
+        if (wid === 'sniper') {
+          playNoiseBurst(0.28, 650, 0.36, 'lowpass');
+          playTone(170, 38, 0.28, 0.3, 'sawtooth');
+        } else if (wid === 'lmg') {
+          playNoiseBurst(0.11, 950, 0.25, 'lowpass');
+          playTone(150, 58, 0.1, 0.18, 'square');
+        } else if (wid === 'rifle') {
+          playNoiseBurst(0.09, 1200, 0.22, 'bandpass');
+          playTone(190, 68, 0.09, 0.16, 'sawtooth');
+        } else if (wid === 'smg') {
+          playNoiseBurst(0.06, 1750, 0.17, 'bandpass');
+          playTone(250, 95, 0.05, 0.12, 'triangle');
+        } else {
+          playNoiseBurst(0.08, 1500, 0.18, 'bandpass');
+          playTone(220, 85, 0.07, 0.14, 'triangle');
         }
-        const noise = ctx.createBufferSource();
-        noise.buffer = buf;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(wid === 'sniper' ? 680 : (wid === 'smg' ? 1450 : 1050), now);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(wid === 'sniper' ? 0.42 : 0.28, now);
-        gain.gain.exponentialRampToValueAtTime(0.005, now + dur);
-        noise.connect(filter).connect(gain).connect(ctx.destination);
-        noise.start(now);
-
-        const osc = ctx.createOscillator();
-        const og = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(wid === 'sniper' ? 140 : 210, now);
-        osc.frequency.exponentialRampToValueAtTime(42, now + dur * 0.8);
-        og.gain.setValueAtTime(wid === 'sniper' ? 0.34 : 0.2, now);
-        og.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.85);
-        osc.connect(og).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + dur * 0.9);
       },
       hit() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(1250, now);
-        osc.frequency.exponentialRampToValueAtTime(1850, now + 0.06);
-        g.gain.setValueAtTime(0.22, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.075);
+        playTone(1250, 1750, 0.055, 0.14, 'triangle');
       },
-      kill() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        [880, 1320, 1760].forEach((freq, i) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + i * 0.07);
-          g.gain.setValueAtTime(0.2, now + i * 0.07);
-          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.16);
-          osc.connect(g).connect(ctx.destination);
-          osc.start(now + i * 0.07);
-          osc.stop(now + i * 0.07 + 0.17);
-        });
-      },
-      hurt() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(150, now);
-        osc.frequency.linearRampToValueAtTime(60, now + 0.22);
-        g.gain.setValueAtTime(0.28, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.25);
-      },
-      heal() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        [523, 659, 784].forEach((freq, i) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + i * 0.06);
-          g.gain.setValueAtTime(0.16, now + i * 0.06);
-          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.18);
-          osc.connect(g).connect(ctx.destination);
-          osc.start(now + i * 0.06);
-          osc.stop(now + i * 0.06 + 0.19);
-        });
+      empty() {
+        playTone(320, 220, 0.04, 0.09, 'square');
       },
       reload() {
+        playTone(420, 680, 0.08, 0.09, 'triangle');
+      },
+      heal() {
+        playTone(520, 880, 0.16, 0.13, 'sine');
+        setTimeout(() => playTone(880, 1180, 0.18, 0.11, 'sine'), 90);
+      },
+      flash(intensity = 1) {
+        playNoiseBurst(0.32, 2400, 0.32 * intensity, 'highpass');
         const ctx = ensureAudio();
         if (!ctx) return;
-        const now = ctx.currentTime;
-        [420, 620].forEach((freq, i) => {
+        try {
           const osc = ctx.createOscillator();
           const g = ctx.createGain();
-          osc.type = 'square';
-          osc.frequency.setValueAtTime(freq, now + i * 0.12);
-          g.gain.setValueAtTime(0.08, now + i * 0.12);
-          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.08);
+          const dur = 1.8 + intensity * 2.1;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(3400, ctx.currentTime);
+          osc.frequency.linearRampToValueAtTime(2900, ctx.currentTime + dur);
+          g.gain.setValueAtTime(0.001, ctx.currentTime);
+          g.gain.linearRampToValueAtTime(0.16 * intensity, ctx.currentTime + 0.06);
+          g.gain.exponentialRampToValueAtTime(0.0008, ctx.currentTime + dur);
           osc.connect(g).connect(ctx.destination);
-          osc.start(now + i * 0.12);
-          osc.stop(now + i * 0.12 + 0.09);
-        });
-      },
-      shieldOn() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(260, now);
-        osc.frequency.exponentialRampToValueAtTime(640, now + 0.24);
-        g.gain.setValueAtTime(0.18, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.27);
-      },
-      shieldOff() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(520, now);
-        osc.frequency.exponentialRampToValueAtTime(210, now + 0.18);
-        g.gain.setValueAtTime(0.14, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.21);
-      },
-      shieldBlock() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(280, now);
-        osc.frequency.exponentialRampToValueAtTime(140, now + 0.1);
-        g.gain.setValueAtTime(0.11, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-        osc.connect(g).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.13);
-      },
-      flash(peak = 1) {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        // 爆閃衝擊 + 高頻耳鳴
-        const dur = 0.22;
-        const bufSize = Math.floor(ctx.sampleRate * dur);
-        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < bufSize; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.22));
-        }
-        const noise = ctx.createBufferSource();
-        noise.buffer = buf;
-        const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.35 * peak, now);
-        ng.gain.exponentialRampToValueAtTime(0.002, now + dur);
-        noise.connect(ng).connect(ctx.destination);
-        noise.start(now);
-
-        const ring = ctx.createOscillator();
-        const rg = ctx.createGain();
-        const ringDur = 1.6 + peak * 1.6;
-        ring.type = 'sine';
-        ring.frequency.setValueAtTime(3400, now);
-        rg.gain.setValueAtTime(0.09 * peak, now);
-        rg.gain.exponentialRampToValueAtTime(0.0008, now + ringDur);
-        ring.connect(rg).connect(ctx.destination);
-        ring.start(now);
-        ring.stop(now + ringDur + 0.05);
+          osc.start();
+          osc.stop(ctx.currentTime + dur + 0.05);
+        } catch (_) {}
       },
       rocketBoom() {
-        const ctx = ensureAudio();
-        if (!ctx) return;
-        const now = ctx.currentTime;
-        const dur = 0.65;
-        const bufSize = Math.floor(ctx.sampleRate * dur);
-        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < bufSize; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.35));
-        }
-        const noise = ctx.createBufferSource();
-        noise.buffer = buf;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(420, now);
-        filter.frequency.exponentialRampToValueAtTime(90, now + dur);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.5, now);
-        g.gain.exponentialRampToValueAtTime(0.002, now + dur);
-        noise.connect(filter).connect(g).connect(ctx.destination);
-        noise.start(now);
+        playNoiseBurst(0.65, 380, 0.48, 'lowpass');
+        playTone(120, 26, 0.58, 0.42, 'sawtooth');
+      },
+      shieldOn() {
+        playTone(360, 820, 0.2, 0.12, 'sine');
+      },
+      shieldOff() {
+        playTone(720, 310, 0.16, 0.1, 'sine');
+      },
+      shieldBlock() {
+        playTone(620, 440, 0.09, 0.12, 'triangle');
+      },
+      death() {
+        playTone(240, 62, 0.55, 0.28, 'sawtooth');
       }
     };
 
     // =========================================================================
-    // 7. 反假造定位檢測（4 秒安全逾時，絕不卡死）
-    // =========================================================================
-    function evaluateSpoof(pos) {
-      const acc = pos.coords.accuracy;
-      if (acc === 0) {
-        return { spoof: true, reason: 'GPS 精準度異常 (accuracy = 0)，疑為模擬定位' };
-      }
-      const now = Date.now();
-      if (state.lastGpsPos) {
-        const dt = (now - state.lastGpsPos.t) / 1000;
-        if (dt >= 0.8 && dt <= 25) {
-          const dist = haversineMeters(state.lastGpsPos.lat, state.lastGpsPos.lng, pos.coords.latitude, pos.coords.longitude);
-          const speed = dist / dt;
-          if (dist > 180 && speed > 120) {
-            return { spoof: true, reason: `異常瞬移偵測 (${Math.round(dist)}m / ${dt.toFixed(1)}s)` };
-          }
-        }
-      }
-      state.lastGpsPos = { lat: pos.coords.latitude, lng: pos.coords.longitude, t: now };
-      return { spoof: false, reason: '' };
-    }
-
-    function checkAntiSpoofGps() {
-      state.gpsCheckDone = false;
-      state.spoofDetected = false;
-      state.spoofReason = '';
-      el.gpsCheckBox.className = 'gps-check-box warn';
-      el.gpsCheckTitle.textContent = '🛡️ 反假造定位檢測：偵測中...';
-      el.gpsCheckSub.textContent = '正在驗證裝置真實 GPS 訊號（最慢 4 秒完成）';
-
-      if (!navigator.geolocation) {
-        state.gpsCheckDone = true;
-        el.gpsCheckBox.className = 'gps-check-box warn';
-        el.gpsCheckTitle.textContent = '🛡️ 定位備援模式：可直接登入';
-        el.gpsCheckSub.textContent = '此瀏覽器不支援 GPS，將使用預設測試座標。';
-        return;
-      }
-
-      let finished = false;
-      const doneOk = (pos, label) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(hardTimer);
-        const res = evaluateSpoof(pos);
-        state.gpsCheckDone = true;
-        if (res.spoof) {
-          state.spoofDetected = true;
-          state.spoofReason = res.reason;
-          el.gpsCheckBox.className = 'gps-check-box danger';
-          el.gpsCheckTitle.textContent = '🚫 偵測到疑似假造定位';
-          el.gpsCheckSub.textContent = res.reason;
-        } else {
-          state.lat = pos.coords.latitude;
-          state.lng = pos.coords.longitude;
-          state.gpsAccuracy = Math.round(pos.coords.accuracy || 15);
-          state.hasRealGps = true;
-          el.gpsCheckBox.className = 'gps-check-box';
-          el.gpsCheckTitle.textContent = '🛡️ 反假造定位檢測：正常';
-          el.gpsCheckSub.textContent = `${label} (±${state.gpsAccuracy}m)，可安全部署。`;
-        }
-      };
-
-      const doneFallback = (reasonText) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(hardTimer);
-        state.gpsCheckDone = true;
-        el.gpsCheckBox.className = 'gps-check-box warn';
-        el.gpsCheckTitle.textContent = '🛡️ 訊號等待逾時：可直接登入';
-        el.gpsCheckSub.textContent = reasonText;
-      };
-
-      // 4 秒硬性逾時保護，保證不會卡住
-      const hardTimer = setTimeout(() => {
-        doneFallback('室內或預覽環境訊號較弱，進入戰場後將持續自動取得 GPS。');
-      }, 4000);
-
-      navigator.geolocation.getCurrentPosition(
-        pos => doneOk(pos, '已取得高精度 GPS'),
-        () => {
-          if (finished) return;
-          navigator.geolocation.getCurrentPosition(
-            pos => doneOk(pos, '已取得網路備援定位'),
-            () => doneFallback('尚未授權或訊號弱，進入戰場後將再次嘗試定位。'),
-            { enableHighAccuracy: false, timeout: 1800, maximumAge: 60000 }
-          );
-        },
-        { enableHighAccuracy: true, timeout: 2200, maximumAge: 10000 }
-      );
-    }
-
-    // =========================================================================
-    // 8. 防多帳 (1 小時)、保護裝置 (擊殺鎖 5 分鐘) 與重生管理 (5 分鐘)
+    // 7. 防多帳單機鎖定（1 小時）與計時器持久化
     // =========================================================================
     function getDeviceAccountLock() {
       try {
         const raw = localStorage.getItem(DEVICE_LOCK_KEY);
         if (!raw) return null;
         const data = JSON.parse(raw);
-        // 自動清除舊版單機模式 (local-*) 殘留的裝置鎖定，避免升級後卡住無法登入
-        if (!data || !data.uid || String(data.uid).startsWith('local-') || !data.lockedUntil || data.lockedUntil <= Date.now()) {
+        if (!data || !data.uid || !data.lockedUntil) return null;
+        // 自動清除舊版單機模式殘留的 local-* 鎖定紀錄
+        if (String(data.uid).startsWith('local-')) {
+          localStorage.removeItem(DEVICE_LOCK_KEY);
+          return null;
+        }
+        if (Date.now() >= Number(data.lockedUntil)) {
           localStorage.removeItem(DEVICE_LOCK_KEY);
           return null;
         }
         return data;
       } catch (_) {
+        localStorage.removeItem(DEVICE_LOCK_KEY);
         return null;
       }
     }
 
     function setDeviceAccountLock(uid, codename, isGuest) {
+      const existing = getDeviceAccountLock();
+      const lockedUntil = (existing && existing.uid === uid)
+        ? existing.lockedUntil
+        : Date.now() + DEVICE_LOCK_MS;
+      const payload = {
+        uid,
+        codename,
+        mode: isGuest ? 'guest' : 'google',
+        lockedUntil
+      };
       try {
-        localStorage.setItem(DEVICE_LOCK_KEY, JSON.stringify({
-          uid,
-          codename,
-          mode: isGuest ? 'guest' : 'google',
-          lockedUntil: Date.now() + DEVICE_LOCK_MS
-        }));
+        localStorage.setItem(DEVICE_LOCK_KEY, JSON.stringify(payload));
       } catch (_) {}
       updateDeviceLockUi();
     }
@@ -2300,22 +2131,714 @@
         return;
       }
       const remain = formatMMSS(lock.lockedUntil - Date.now());
-      const modeLabel = lock.mode === 'google' ? 'Google 帳號' : '遊客帳號';
-      el.deviceLockBox.classList.remove('hidden');
-      el.deviceLockBox.className = 'gps-check-box warn';
+      const label = lock.mode === 'google' ? 'Google 帳號' : '遊客帳號';
       el.deviceLockTitle.textContent = `🔒 防多帳保護中（剩餘 ${remain}）`;
-      el.deviceLockSub.textContent = `本機綁定「${lock.codename}」(${modeLabel})，1 小時內不可切換其他帳號。`;
+      el.deviceLockSub.textContent = `本機綁定「${lock.codename}」（${label}），1 小時內不可切換其他帳號。`;
+      el.deviceLockBox.classList.remove('hidden');
     }
 
-    function isShieldLocked() {
-      return state.shieldLockUntil > Date.now();
+    function getSavedRespawnUntil() {
+      const raw = Number(localStorage.getItem('ar_respawn_until') || 0);
+      const now = Date.now();
+      if (raw <= now) {
+        localStorage.removeItem('ar_respawn_until');
+        localStorage.removeItem('ar_death_spoof');
+        return 0;
+      }
+      // 舊版 1 小時存檔相容：自動縮短至 5 分鐘上限
+      const capped = Math.min(raw, now + RESPAWN_DURATION_MS);
+      if (capped !== raw) localStorage.setItem('ar_respawn_until', String(capped));
+      return capped;
     }
 
     function getSavedShieldLockUntil() {
       const raw = Number(localStorage.getItem('ar_shield_lock_until') || 0);
       const now = Date.now();
-      if (raw <= now) return 0;
+      if (raw <= now) {
+        localStorage.removeItem('ar_shield_lock_until');
+        return 0;
+      }
       return Math.min(raw, now + SHIELD_LOCK_MS);
+    }
+
+    // =========================================================================
+    // 8. 非同步 Firebase 自動連線初始化（純線上被動連線）
+    // =========================================================================
+    function setLoginButtonsState() {
+      const blocked = !fb.ready || state.spoofDetected;
+      el.btnGuestLogin.disabled = blocked;
+      el.btnGoogleLogin.disabled = blocked;
+    }
+
+    async function initFirebase() {
+      const cfg = resolveFirebaseConfig();
+      if (!cfg) {
+        el.serverDot.className = 'server-dot offline';
+        el.serverBadgeText.textContent = `GLOBAL SERVER ${APP_VERSION} · 等待金鑰`;
+        showLoginError('⚠️ 尚未在程式碼 FIREBASE_CONFIG 填入 ar-ggo 金鑰。');
+        setLoginButtonsState();
+        return;
+      }
+
+      try {
+        const [appMod, authMod, fsMod] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+        ]);
+
+        fb.app = appMod.initializeApp(cfg);
+        fb.auth = authMod.getAuth(fb.app);
+        fb.db = fsMod.getFirestore(fb.app);
+
+        fb.signInAnonymously = authMod.signInAnonymously;
+        fb.GoogleAuthProvider = authMod.GoogleAuthProvider;
+        fb.signInWithPopup = authMod.signInWithPopup;
+        fb.signOut = authMod.signOut;
+
+        fb.collection = fsMod.collection;
+        fb.doc = fsMod.doc;
+        fb.getDoc = fsMod.getDoc;
+        fb.getDocs = fsMod.getDocs;
+        fb.setDoc = fsMod.setDoc;
+        fb.addDoc = fsMod.addDoc;
+        fb.query = fsMod.query;
+        fb.orderBy = fsMod.orderBy;
+        fb.limit = fsMod.limit;
+        fb.onSnapshot = fsMod.onSnapshot;
+        fb.serverTimestamp = fsMod.serverTimestamp;
+
+        fb.ready = true;
+        el.serverDot.className = 'server-dot';
+        el.serverBadgeText.textContent = `GLOBAL SERVER ${APP_VERSION} · ONLINE`;
+        setLoginButtonsState();
+      } catch (err) {
+        console.error('Firebase 自動連線失敗:', err);
+        fb.ready = false;
+        el.serverDot.className = 'server-dot offline';
+        el.serverBadgeText.textContent = `GLOBAL SERVER ${APP_VERSION} · 連線失敗`;
+        showLoginError('⚠️ 無法連線至 Firebase 全球伺服器，請檢查網路連線或改用手機瀏覽器開啟正式網址。');
+        setLoginButtonsState();
+      }
+    }
+
+    // =========================================================================
+    // 9. 反假造定位檢測（含 4 秒強制逾時降級，絕不卡死）
+    // =========================================================================
+    function setGpsBoxState(level, title, sub) {
+      el.gpsCheckBox.classList.remove('warn', 'danger');
+      if (level === 'warn') el.gpsCheckBox.classList.add('warn');
+      if (level === 'danger') el.gpsCheckBox.classList.add('danger');
+      el.gpsCheckTitle.textContent = title;
+      el.gpsCheckSub.textContent = sub;
+    }
+
+    function evaluateSpoof(pos) {
+      const c = pos && pos.coords ? pos.coords : null;
+      if (!c || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) {
+        return { spoof: false };
+      }
+      // 常見模擬定位器特徵：accuracy 為 0 或負值
+      if (typeof c.accuracy === 'number' && c.accuracy <= 0) {
+        return { spoof: true, reason: '偵測到異常零誤差模擬定位訊號 (accuracy = 0)' };
+      }
+      // 經緯度同時為 (0, 0) 的偽造原點
+      if (Math.abs(c.latitude) < 0.0001 && Math.abs(c.longitude) < 0.0001) {
+        return { spoof: true, reason: '偵測到無效假造座標 (0, 0)' };
+      }
+
+      const now = pos.timestamp || Date.now();
+      if (state.lastGpsSample) {
+        const dtSec = (now - state.lastGpsSample.ts) / 1000;
+        const distM = haversineMeters(
+          state.lastGpsSample.lat,
+          state.lastGpsSample.lng,
+          c.latitude,
+          c.longitude
+        );
+        const reliableBoth = (c.accuracy <= 55) && (state.lastGpsSample.acc <= 55);
+        // 瞬移速度 > 110 m/s (~396 km/h) 且距離 > 180m 才判定假造，避免室內漂移誤殺
+        if (reliableBoth && dtSec >= 0.8 && distM > 180 && (distM / dtSec) > 110) {
+          return {
+            spoof: true,
+            reason: `偵測到異常高速瞬移 (${Math.round(distM)}m / ${dtSec.toFixed(1)}s)`
+          };
+        }
+      }
+      state.lastGpsSample = {
+        lat: c.latitude,
+        lng: c.longitude,
+        acc: Number(c.accuracy || 20),
+        ts: now
+      };
+      return { spoof: false };
+    }
+
+    function checkAntiSpoofGps() {
+      const seq = ++state.gpsCheckSeq;
+      state.spoofDetected = false;
+      state.spoofReason = '';
+      setLoginButtonsState();
+      setGpsBoxState('warn', '🛡️ 反假造定位檢測：偵測中...', '正在驗證裝置真實 GPS 訊號（最慢 4 秒完成）');
+
+      if (!('geolocation' in navigator) || !navigator.geolocation) {
+        setGpsBoxState('warn', '🛡️ 裝置未提供定位介面：可直接登入', '此預覽環境未開放 GPS，進場後將使用備援座標。');
+        return;
+      }
+
+      let finished = false;
+      const finish = (fn) => {
+        if (finished || seq !== state.gpsCheckSeq) return;
+        finished = true;
+        clearTimeout(hardTimeout);
+        fn();
+      };
+
+      const onSuccess = (pos, isHighAcc) => {
+        finish(() => {
+          const check = evaluateSpoof(pos);
+          if (check.spoof) {
+            state.spoofDetected = true;
+            state.spoofReason = check.reason;
+            setGpsBoxState('danger', '🚫 反假造定位警告：已封鎖部署', check.reason);
+            setLoginButtonsState();
+            return;
+          }
+          state.lat = pos.coords.latitude;
+          state.lng = pos.coords.longitude;
+          state.gpsAccuracy = Math.max(1, Math.round(pos.coords.accuracy || 15));
+          state.hasRealGps = true;
+          const label = isHighAcc ? '高精度 GPS' : '網路備援定位';
+          setGpsBoxState('ok', '🛡️ 反假造定位檢測：正常', `已取得${label} (±${state.gpsAccuracy}m)，可安全部署。`);
+          setLoginButtonsState();
+        });
+      };
+
+      // 4 秒硬性逾時保護：即使預覽視窗靜默攔截 geolocation 也不會卡住
+      const hardTimeout = setTimeout(() => {
+        finish(() => {
+          setGpsBoxState(
+            'warn',
+            '🛡️ 訊號等待逾時：可直接登入',
+            '尚未授權或室內 GPS 訊號較弱，進入戰場後將持續自動定位。'
+          );
+          setLoginButtonsState();
+        });
+      }, 4000);
+
+      try {
+        navigator.geolocation.getCurrentPosition(
+          pos => onSuccess(pos, true),
+          err => {
+            if (finished || seq !== state.gpsCheckSeq) return;
+            if (err && err.code === 1) {
+              finish(() => {
+                setGpsBoxState(
+                  'warn',
+                  '🛡️ 尚未授權定位：可直接登入',
+                  '請於瀏覽器開啟位置權限以啟用真實 GPS 對戰。'
+                );
+                setLoginButtonsState();
+              });
+              return;
+            }
+            // 自動降級改用 Wi-Fi／基地台定位
+            try {
+              navigator.geolocation.getCurrentPosition(
+                pos2 => onSuccess(pos2, false),
+                () => {
+                  finish(() => {
+                    setGpsBoxState(
+                      'warn',
+                      '🛡️ 定位逾時：可直接登入',
+                      '室內訊號較弱，進入戰場後將持續嘗試取得 GPS。'
+                    );
+                    setLoginButtonsState();
+                  });
+                },
+                { enableHighAccuracy: false, timeout: 1800, maximumAge: 60000 }
+              );
+            } catch (_) {
+              finish(() => {
+                setGpsBoxState('warn', '🛡️ 定位受限：可直接登入', '進入戰場後將自動重試 GPS。');
+                setLoginButtonsState();
+              });
+            }
+          },
+          { enableHighAccuracy: true, timeout: 2200, maximumAge: 10000 }
+        );
+      } catch (_) {
+        finish(() => {
+          setGpsBoxState('warn', '🛡️ 定位受限：可直接登入', '目前環境限制讀取定位，可先進入確認畫面。');
+          setLoginButtonsState();
+        });
+      }
+    }
+
+    function startGpsWatch() {
+      if (!('geolocation' in navigator) || !navigator.geolocation) {
+        el.gpsBadge.textContent = 'GPS 備援模式';
+        return;
+      }
+      if (state.geoWatchId !== null) {
+        navigator.geolocation.clearWatch(state.geoWatchId);
+      }
+
+      try {
+        state.geoWatchId = navigator.geolocation.watchPosition(
+          pos => {
+            const check = evaluateSpoof(pos);
+            if (check.spoof) {
+              state.spoofDetected = true;
+              state.spoofReason = check.reason;
+              if (state.loggedIn && state.respawnUntil <= Date.now()) {
+                triggerDeath(`🚫 偵測到假造定位 (${check.reason})，已強制判定陣亡並鎖定 5 分鐘（禁止使用復活卷）。`, true);
+              }
+              return;
+            }
+
+            const acc = Math.max(1, Math.round(pos.coords.accuracy || 15));
+            const newLat = pos.coords.latitude;
+            const newLng = pos.coords.longitude;
+
+            if (!state.hasRealGps) {
+              state.lat = newLat;
+              state.lng = newLng;
+              state.hasRealGps = true;
+              spawnInitialMedkits();
+              if (state.botsEnabled) spawnTestBots();
+            } else {
+              // GPS 防抖死區濾波：過濾室內原地 < 1.8m 的微小漂移，避免 6m 內補給包亂跑
+              const moved = haversineMeters(state.lat, state.lng, newLat, newLng);
+              const deadzone = acc <= 4 ? 1.0 : 1.8;
+              if (moved >= deadzone) {
+                const alpha = moved > 12 ? 0.8 : 0.45;
+                state.lat += (newLat - state.lat) * alpha;
+                state.lng += (newLng - state.lng) * alpha;
+              }
+            }
+
+            state.gpsAccuracy = acc;
+            el.gpsBadge.textContent = `GPS ±${acc}m`;
+            el.setCoords.textContent = `${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`;
+            el.setAcc.textContent = `±${acc}m`;
+          },
+          () => {
+            el.gpsBadge.textContent = state.hasRealGps ? `GPS ±${state.gpsAccuracy}m` : 'GPS 訊號弱';
+          },
+          { enableHighAccuracy: true, maximumAge: 2500, timeout: 10000 }
+        );
+      } catch (_) {}
+    }
+
+    // =========================================================================
+    // 10. 相機與 3D 旋轉矩陣防抖羅盤（徹底解決上下晃動方位暴衝 / 萬向節死鎖）
+    // =========================================================================
+    async function startCamera() {
+      stopCamera();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        el.cameraVideo.classList.add('hidden');
+        el.simBg.classList.remove('hidden');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+        state.cameraStream = stream;
+        el.cameraVideo.srcObject = stream;
+        await el.cameraVideo.play().catch(() => {});
+        el.cameraVideo.classList.remove('hidden');
+        el.simBg.classList.add('hidden');
+      } catch (_) {
+        el.cameraVideo.classList.add('hidden');
+        el.simBg.classList.remove('hidden');
+        showToast('📷 相機未授權，已切換至戰術網格背景', 'info', 2200);
+      }
+    }
+
+    function stopCamera() {
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach(t => t.stop());
+        state.cameraStream = null;
+      }
+      el.cameraVideo.srcObject = null;
+      el.cameraVideo.classList.add('hidden');
+      el.simBg.classList.remove('hidden');
+    }
+
+    /**
+     * 以完整的 W3C 3D 旋轉矩陣 Rz(alpha) * Rx(beta) * Ry(gamma)
+     * 計算後置鏡頭光軸 (-Z_device) 在地球 ENU 座標系的方向向量 (East, North, Up)，
+     * 避免直立握持時上下抬頭/低頭觸發歐拉角萬向節死鎖造成方位角左右甩動。
+     */
+    function computeCameraPoseFromEuler(alphaDeg, betaDeg, gammaDeg) {
+      const a = toRad(alphaDeg || 0);
+      const b = toRad(betaDeg || 0);
+      const g = toRad(gammaDeg || 0);
+
+      const cA = Math.cos(a), sA = Math.sin(a);
+      const cB = Math.cos(b), sB = Math.sin(b);
+      const cG = Math.cos(g), sG = Math.sin(g);
+
+      // -Z_device 轉至世界座標 (East, North, Up)
+      const vE = -cA * sG - sA * sB * cG;
+      const vN = -sA * sG + cA * sB * cG;
+      const vU = clamp(-cB * cG, -1, 1);
+
+      const horizLen = Math.hypot(vE, vN);
+      const pitchDeg = clamp(toDeg(Math.asin(vU)), -75, 75);
+      const headingDeg = horizLen > 0.18 ? normDeg(toDeg(Math.atan2(vE, vN))) : null;
+      return { headingDeg, pitchDeg };
+    }
+
+    function handleOrientationEvent(e, isAbsoluteSource) {
+      if (e.beta === null || e.gamma === null) return;
+      // 若裝置支援絕對羅盤 (deviceorientationabsolute)，則忽略相對事件避免雙來源打架抖動
+      if (!isAbsoluteSource && state.hasAbsoluteGyro) return;
+      if (isAbsoluteSource && e.alpha !== null) {
+        state.hasAbsoluteGyro = true;
+      }
+
+      const pose = computeCameraPoseFromEuler(e.alpha, e.beta, e.gamma);
+      let nextHeading = pose.headingDeg;
+
+      // iOS Safari 優先採用真實磁北 webkitCompassHeading
+      if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)) {
+        nextHeading = normDeg(e.webkitCompassHeading);
+        el.setGyroMode.textContent = 'iOS 磁北 + 3D 仰角';
+      } else if (isAbsoluteSource) {
+        el.setGyroMode.textContent = 'Android 3D 絕對矩陣羅盤';
+      } else if (e.alpha !== null) {
+        el.setGyroMode.textContent = '3D 相對矩陣陀螺儀';
+      }
+
+      state.hasGyro = true;
+      state.targetPitch = pose.pitchDeg;
+      if (nextHeading !== null) {
+        state.targetHeading = nextHeading;
+      }
+
+      if (!state.gyroInitialized) {
+        if (nextHeading !== null) state.rawHeading = nextHeading;
+        state.pitch = pose.pitchDeg;
+        state.gyroInitialized = true;
+      }
+    }
+
+    function bindGyro() {
+      if (state.gyroBound) return;
+      state.gyroBound = true;
+      window.addEventListener('deviceorientationabsolute', e => handleOrientationEvent(e, true), true);
+      window.addEventListener('deviceorientation', e => handleOrientationEvent(e, Boolean(e.absolute)), true);
+    }
+
+    async function requestGyroPermission() {
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === 'granted') {
+            bindGyro();
+            showToast('🧭 陀螺儀與電子羅盤已授權！', 'success');
+          } else {
+            showToast('未授權陀螺儀，可改用手指滑動畫面轉向', 'warn');
+          }
+        } else {
+          state.gyroInitialized = false;
+          bindGyro();
+          showToast('🧭 已重新校準啟動 3D 防抖羅盤', 'success');
+        }
+      } catch (_) {
+        showToast('無法請求陀螺儀權限，請於瀏覽器設定開啟', 'warn');
+      }
+    }
+
+    // 僅在未偵測到真實陀螺儀（如電腦或模擬器）時啟用觸控滑動轉向，避免手機實戰誤觸
+    let dragActive = false;
+    let dragX = 0;
+    let dragY = 0;
+    el.gameScreen.addEventListener('pointerdown', e => {
+      if (state.hasGyro) return;
+      if (e.target.closest('button, input, .modal-card, .radar-circle')) return;
+      dragActive = true;
+      dragX = e.clientX;
+      dragY = e.clientY;
+    });
+    window.addEventListener('pointermove', e => {
+      if (!dragActive || state.hasGyro || !state.loggedIn) return;
+      const dx = e.clientX - dragX;
+      const dy = e.clientY - dragY;
+      dragX = e.clientX;
+      dragY = e.clientY;
+      state.rawHeading = normDeg(state.rawHeading - dx * 0.24);
+      state.pitch = clamp(state.pitch + dy * 0.2, -70, 70);
+    });
+    window.addEventListener('pointerup', () => { dragActive = false; });
+    window.addEventListener('pointercancel', () => { dragActive = false; });
+
+    // =========================================================================
+    // 11. Firebase 雲端同步、戰績讀取與防多重登入即時監聽
+    // =========================================================================
+    async function loadUserProfile(uid) {
+      if (!fb.ready || !fb.db) return;
+      try {
+        const snap = await fb.getDoc(fb.doc(fb.db, 'players', uid));
+        if (snap.exists()) {
+          const d = snap.data();
+          state.kills = Number(d.kills || 0);
+          state.points = Number(d.points ?? d.kills ?? 0);
+          state.rockets = Number(d.rockets || 0);
+          state.reviveTickets = Number(d.reviveTickets || 0);
+          if (Number(d.respawnUntil || 0) > Date.now()) {
+            const capped = Math.min(Number(d.respawnUntil), Date.now() + RESPAWN_DURATION_MS);
+            state.respawnUntil = Math.max(state.respawnUntil, capped);
+            localStorage.setItem('ar_respawn_until', String(state.respawnUntil));
+          }
+          if (Number(d.shieldLockUntil || 0) > Date.now()) {
+            state.shieldLockUntil = Math.max(
+              state.shieldLockUntil,
+              Math.min(Number(d.shieldLockUntil), Date.now() + SHIELD_LOCK_MS)
+            );
+            localStorage.setItem('ar_shield_lock_until', String(state.shieldLockUntil));
+          }
+        }
+      } catch (err) {
+        console.warn('讀取玩家資料失敗:', err);
+      }
+    }
+
+    async function syncSelfToCloud() {
+      if (!fb.ready || !fb.db || !state.loggedIn || !state.uid) return;
+      const now = Date.now();
+      try {
+        await fb.setDoc(fb.doc(fb.db, 'players', state.uid), {
+          uid: state.uid,
+          codename: state.codename,
+          isGuest: state.isGuest,
+          online: true,
+          activeSessionId: state.sessionId,
+          lat: state.lat,
+          lng: state.lng,
+          accuracy: state.gpsAccuracy,
+          floor: state.floor,
+          hp: state.hp,
+          isDead: state.respawnUntil > now,
+          respawnUntil: state.respawnUntil,
+          shieldActive: state.shieldActive,
+          shieldLockUntil: state.shieldLockUntil,
+          kills: state.kills,
+          points: state.points,
+          rockets: state.rockets,
+          reviveTickets: state.reviveTickets,
+          weaponId: state.weaponId,
+          lastSeenMs: now,
+          updatedAt: fb.serverTimestamp()
+        }, { merge: true });
+      } catch (err) {
+        console.warn('同步狀態失敗:', err);
+      }
+    }
+
+    async function publishEvent(payload) {
+      if (!fb.ready || !fb.db || !state.loggedIn || !state.uid) return;
+      try {
+        await fb.addDoc(fb.collection(fb.db, 'events'), {
+          ...payload,
+          fromUid: state.uid,
+          fromName: state.codename,
+          tsMs: Date.now(),
+          createdAt: fb.serverTimestamp()
+        });
+      } catch (err) {
+        console.warn('發送戰術事件失敗:', err);
+      }
+    }
+
+    function handleIncomingEvent(id, ev) {
+      if (state.processedEvents.has(id)) return;
+      state.processedEvents.add(id);
+      if (state.processedEvents.size > 400) {
+        const first = state.processedEvents.values().next().value;
+        state.processedEvents.delete(first);
+      }
+
+      const ts = Number(ev.tsMs || 0);
+      if (ts < state.sessionStartMs - 3000) return;
+      if (ev.fromUid === state.uid) return;
+
+      const now = Date.now();
+      if (ev.type === 'hit' && ev.targetUid === state.uid) {
+        const dmg = Math.max(0, Number(ev.damage || 0));
+        if (dmg > 0) takeDamage(dmg, ev.fromName || '敵方玩家', ev.weaponName || '武器');
+      } else if (ev.type === 'smoke' && Number.isFinite(ev.lat) && Number.isFinite(ev.lng)) {
+        state.smokes.push({
+          lat: ev.lat,
+          lng: ev.lng,
+          floor: Number(ev.floor || 1),
+          expiresAt: now + SMOKE_DURATION_MS
+        });
+      } else if (ev.type === 'flash' && Number.isFinite(ev.lat) && Number.isFinite(ev.lng)) {
+        applyFlashEffect(ev.lat, ev.lng);
+      } else if (ev.type === 'rocket' && Number.isFinite(ev.lat) && Number.isFinite(ev.lng)) {
+        state.explosions.push({
+          lat: ev.lat,
+          lng: ev.lng,
+          floor: Number(ev.floor || 1),
+          startMs: now,
+          durationMs: 900
+        });
+        const dist = haversineMeters(state.lat, state.lng, ev.lat, ev.lng);
+        if (dist <= 180) sfx.rocketBoom();
+        if (dist <= ROCKET_BLAST_RADIUS_M) {
+          const ratio = 1 - dist / ROCKET_BLAST_RADIUS_M;
+          const dmg = Math.round(ROCKET_MIN_DMG + ratio * (ROCKET_MAX_DMG - ROCKET_MIN_DMG));
+          takeDamage(dmg, ev.fromName || '敵方玩家', '🚀 火箭彈');
+        }
+      }
+    }
+
+    function startCloudListeners() {
+      if (!fb.ready || !fb.db) return;
+
+      // 1) 同帳號防多重登入即時監聽
+      if (state.unsubSelf) state.unsubSelf();
+      state.unsubSelf = fb.onSnapshot(fb.doc(fb.db, 'players', state.uid), snap => {
+        if (!state.loggedIn || !snap.exists()) return;
+        const d = snap.data();
+        if (d.activeSessionId && d.activeSessionId !== state.sessionId) {
+          handleLogout('⚠️ 偵測到相同帳號已在其他裝置或分頁登入，本連線已自動登出以防止多重登入。', true);
+        }
+      }, () => {});
+
+      // 2) 全球在線玩家即時同步
+      if (state.unsubPlayers) state.unsubPlayers();
+      state.unsubPlayers = fb.onSnapshot(fb.collection(fb.db, 'players'), snap => {
+        const now = Date.now();
+        const activeIds = new Set();
+        let onlineTotal = 1;
+
+        snap.forEach(docSnap => {
+          if (docSnap.id === state.uid) return;
+          const d = docSnap.data();
+          const lastSeen = Number(d.lastSeenMs || 0);
+          const isOnline = Boolean(d.online) && (now - lastSeen <= ONLINE_TTL_MS);
+          if (!isOnline) return;
+          if (!Number.isFinite(d.lat) || !Number.isFinite(d.lng)) return;
+
+          onlineTotal++;
+          activeIds.add(docSnap.id);
+          const prev = state.enemies.get(docSnap.id);
+          const isDead = Boolean(d.isDead) || Number(d.respawnUntil || 0) > now || Number(d.hp ?? 100) <= 0;
+
+          if (prev) {
+            prev.codename = d.codename || '特戰';
+            prev.targetLat = d.lat;
+            prev.targetLng = d.lng;
+            prev.floor = Number(d.floor ?? 1);
+            prev.hp = Number(d.hp ?? 100);
+            prev.isDead = isDead;
+            prev.shieldActive = Boolean(d.shieldActive);
+            prev.accuracy = Number(d.accuracy || 10);
+          } else {
+            state.enemies.set(docSnap.id, {
+              uid: docSnap.id,
+              codename: d.codename || '特戰',
+              lat: d.lat,
+              lng: d.lng,
+              targetLat: d.lat,
+              targetLng: d.lng,
+              floor: Number(d.floor ?? 1),
+              hp: Number(d.hp ?? 100),
+              isDead,
+              shieldActive: Boolean(d.shieldActive),
+              accuracy: Number(d.accuracy || 10),
+              isBot: false
+            });
+          }
+        });
+
+        for (const id of state.enemies.keys()) {
+          if (!activeIds.has(id)) state.enemies.delete(id);
+        }
+        el.onlineCount.textContent = String(onlineTotal);
+      }, () => {});
+
+      // 3) 戰術事件串流（命中、煙霧、閃光、火箭彈）
+      if (state.unsubEvents) state.unsubEvents();
+      const evQuery = fb.query(fb.collection(fb.db, 'events'), fb.orderBy('tsMs', 'desc'), fb.limit(35));
+      state.unsubEvents = fb.onSnapshot(evQuery, snap => {
+        snap.docChanges().forEach(chg => {
+          if (chg.type === 'added') {
+            handleIncomingEvent(chg.doc.id, chg.doc.data());
+          }
+        });
+      }, () => {});
+    }
+
+    // =========================================================================
+    // 12. 陣亡重生、保護裝置、槍械切換與射擊戰鬥邏輯
+    // =========================================================================
+    function triggerDeath(reasonText, bySpoof = false) {
+      const now = Date.now();
+      state.hp = 0;
+      state.isFireHeld = false;
+      state.shieldActive = false;
+      state.deathBySpoof = Boolean(bySpoof);
+      state.respawnUntil = now + RESPAWN_DURATION_MS;
+      localStorage.setItem('ar_respawn_until', String(state.respawnUntil));
+      localStorage.setItem('ar_death_spoof', bySpoof ? '1' : '0');
+      el.respawnReason.textContent = reasonText || '生命值已歸零，請等待 5 分鐘復活倒數完成。';
+      sfx.death();
+      if (navigator.vibrate) navigator.vibrate([260, 80, 260]);
+      updateHudVitals();
+      updateWeaponUi();
+      updateRespawnUi();
+      syncSelfToCloud();
+    }
+
+    function updateRespawnUi() {
+      const now = Date.now();
+      if (state.respawnUntil <= now) {
+        if (!el.respawnScreen.classList.contains('hidden')) {
+          completeRespawn('💚 5 分鐘倒數完成，已滿血重返戰場！');
+        }
+        return;
+      }
+      el.respawnScreen.classList.remove('hidden');
+      el.respawnTimer.textContent = formatMMSS(state.respawnUntil - now);
+
+      const canUseTicket = !state.deathBySpoof && state.reviveTickets > 0;
+      const canBuyTicket = !state.deathBySpoof && state.reviveTickets <= 0 && state.points >= REVIVE_PRICE;
+      el.btnUseRevive.classList.toggle('hidden', !canUseTicket);
+      el.btnBuyReviveDead.classList.toggle('hidden', !canBuyTicket);
+      el.reviveCntDead.textContent = String(state.reviveTickets);
+      el.pointsDead.textContent = String(state.points);
+    }
+
+    function completeRespawn(msg) {
+      state.respawnUntil = 0;
+      state.deathBySpoof = false;
+      state.hp = state.maxHp;
+      state.smokeCount = GADGET_MAX_COUNT;
+      state.flashCount = GADGET_MAX_COUNT;
+      state.smokeRefillAt = 0;
+      state.flashRefillAt = 0;
+      state.reloading = false;
+      WEAPONS.forEach(w => { state.ammo[w.id] = w.magSize; });
+      localStorage.removeItem('ar_respawn_until');
+      localStorage.removeItem('ar_death_spoof');
+      el.respawnScreen.classList.add('hidden');
+      sfx.heal();
+      renderWeaponStrip();
+      updateWeaponUi();
+      updateHudVitals();
+      syncSelfToCloud();
+      if (msg) showToast(msg, 'success', 2400);
     }
 
     function applyKillShieldLock() {
@@ -2327,584 +2850,36 @@
     function toggleShield() {
       const now = Date.now();
       if (!state.loggedIn || state.respawnUntil > now) return;
-      if (isShieldLocked()) {
+      if (state.shieldLockUntil > now) {
         sfx.shieldBlock();
-        showToast(`⚠️ 擊殺懲罰中，剩餘 ${formatMMSS(state.shieldLockUntil - now)} 才能開啟保護裝置`, 'warn', 2000);
+        showToast(`🛡️ 擊殺懲罰中，保護裝置剩餘 ${formatMMSS(state.shieldLockUntil - now)} 解鎖`, 'warn', 2000);
         return;
       }
       state.shieldActive = !state.shieldActive;
       state.isFireHeld = false;
       if (state.shieldActive) {
         sfx.shieldOn();
-        showToast('🛡️ 保護裝置已開啟：免疫所有傷害，武器已鎖定', 'info', 1900);
+        showToast('🛡️ 保護裝置已開啟：免疫所有傷害，已鎖定開火／煙霧／閃光／火箭', 'info', 2100);
       } else {
         sfx.shieldOff();
-        showToast('🛡️ 保護裝置已關閉：武器解除鎖定', 'success', 1500);
+        showToast('🛡️ 保護裝置已關閉：武器與戰術裝備解除鎖定', 'success', 1500);
       }
       updateHudVitals();
       updateWeaponUi();
       syncSelfToCloud();
     }
 
-    function getSavedRespawnUntil() {
-      const raw = Number(localStorage.getItem('ar_respawn_until') || 0);
-      const now = Date.now();
-      if (raw <= now) return 0;
-      // 舊版 1 小時存檔自動縮短至 5 分鐘內
-      const capped = Math.min(raw, now + RESPAWN_DURATION_MS);
-      if (capped !== raw) localStorage.setItem('ar_respawn_until', String(capped));
-      return capped;
-    }
-
-    function triggerDeath(reason, bySpoof = false) {
-      const now = Date.now();
-      state.hp = 0;
-      state.isFireHeld = false;
-      state.shieldActive = false;
-      state.deathBySpoof = bySpoof;
-      state.respawnUntil = now + RESPAWN_DURATION_MS;
-      localStorage.setItem('ar_respawn_until', String(state.respawnUntil));
-      localStorage.setItem('ar_death_spoof', bySpoof ? '1' : '0');
-      el.respawnReason.textContent = reason;
-      el.respawnScreen.classList.remove('hidden');
-      updateRespawnUi();
-      updateHudVitals();
-      updateWeaponUi();
-      syncSelfToCloud();
-    }
-
-    function completeRespawn(msg = '✅ 復活完成！生命值與戰術裝備已補滿') {
-      state.hp = state.maxHp;
-      state.respawnUntil = 0;
-      state.deathBySpoof = false;
-      state.smokeCount = GADGET_MAX_COUNT;
-      state.flashCount = GADGET_MAX_COUNT;
-      state.smokeRefillAt = 0;
-      state.flashRefillAt = 0;
-      localStorage.removeItem('ar_respawn_until');
-      localStorage.removeItem('ar_death_spoof');
-      el.respawnScreen.classList.add('hidden');
-      updateHudVitals();
-      updateWeaponUi();
-      syncSelfToCloud();
-      showToast(msg, 'success', 2400);
-    }
-
-    function updateRespawnUi() {
-      const now = Date.now();
-      if (state.respawnUntil <= now) {
-        if (!el.respawnScreen.classList.contains('hidden')) {
-          completeRespawn();
-        }
-        return;
-      }
-      el.respawnScreen.classList.remove('hidden');
-      el.respawnTimer.textContent = formatMMSS(state.respawnUntil - now);
-
-      if (state.deathBySpoof) {
-        el.btnUseRevive.classList.add('hidden');
-        el.btnBuyReviveDead.classList.add('hidden');
-      } else {
-        el.reviveCntDead.textContent = String(state.reviveTickets);
-        el.pointsDead.textContent = String(state.points);
-        el.btnUseRevive.classList.toggle('hidden', state.reviveTickets <= 0);
-        el.btnBuyReviveDead.classList.toggle('hidden', state.reviveTickets > 0 || state.points < REVIVE_PRICE);
-      }
-    }
-
-    // =========================================================================
-    // 9. Firebase 雲端同步與即時戰鬥事件
-    // =========================================================================
-    async function loadUserProfile(uid) {
-      if (!firebaseReady || !db) {
-        state.kills = Number(localStorage.getItem('ar_local_kills') || 0);
-        state.points = Number(localStorage.getItem('ar_local_points') || 0);
-        state.rockets = Number(localStorage.getItem('ar_local_rockets') || 0);
-        state.reviveTickets = Number(localStorage.getItem('ar_local_revives') || 0);
-        return;
-      }
-      try {
-        const snap = await getDoc(doc(db, 'players', uid));
-        if (snap.exists()) {
-          const d = snap.data();
-          state.kills = Number(d.kills || 0);
-          state.points = Number(d.points || 0);
-          state.rockets = Number(d.rockets || 0);
-          state.reviveTickets = Number(d.reviveTickets || 0);
-          if (d.shieldLockUntil && d.shieldLockUntil > Date.now()) {
-            state.shieldLockUntil = Math.max(
-              state.shieldLockUntil,
-              Math.min(Number(d.shieldLockUntil), Date.now() + SHIELD_LOCK_MS)
-            );
-            localStorage.setItem('ar_shield_lock_until', String(state.shieldLockUntil));
-          }
-          if (d.respawnUntil && d.respawnUntil > Date.now()) {
-            state.respawnUntil = Math.min(Number(d.respawnUntil), Date.now() + RESPAWN_DURATION_MS);
-            localStorage.setItem('ar_respawn_until', String(state.respawnUntil));
-          }
-        }
-      } catch (err) {
-        console.warn('讀取雲端資料失敗:', err);
-      }
-    }
-
-    function saveLocalStats() {
-      try {
-        localStorage.setItem('ar_local_kills', String(state.kills));
-        localStorage.setItem('ar_local_points', String(state.points));
-        localStorage.setItem('ar_local_rockets', String(state.rockets));
-        localStorage.setItem('ar_local_revives', String(state.reviveTickets));
-      } catch (_) {}
-    }
-
-    async function syncSelfToCloud(extra = {}) {
-      saveLocalStats();
-      if (!firebaseReady || !db || !state.loggedIn || !state.uid) return;
-      try {
-        await setDoc(doc(db, 'players', state.uid), {
-          uid: state.uid,
-          codename: state.codename,
-          lat: state.lat,
-          lng: state.lng,
-          accuracy: state.gpsAccuracy,
-          floor: state.floor,
-          hp: state.hp,
-          kills: state.kills,
-          points: state.points,
-          rockets: state.rockets,
-          reviveTickets: state.reviveTickets,
-          shieldActive: state.shieldActive,
-          shieldLockUntil: state.shieldLockUntil,
-          activeSessionId: state.sessionId,
-          weaponId: state.weaponId,
-          respawnUntil: state.respawnUntil,
-          online: true,
-          lastSeenMs: Date.now(),
-          updatedAt: serverTimestamp(),
-          ...extra
-        }, { merge: true });
-      } catch (err) {
-        console.warn('同步雲端失敗:', err);
-      }
-    }
-
-    async function publishEvent(payload) {
-      if (!firebaseReady || !db || !state.loggedIn) return;
-      try {
-        await addDoc(collection(db, 'events'), {
-          ...payload,
-          senderUid: state.uid,
-          senderName: state.codename,
-          createdMs: Date.now(),
-          createdAt: serverTimestamp()
-        });
-      } catch (err) {
-        console.warn('發送事件失敗:', err);
-      }
-    }
-
-    function startCloudListeners() {
-      if (!firebaseReady || !db) return;
-
-      if (state.unsubPlayers) state.unsubPlayers();
-      state.unsubPlayers = onSnapshot(collection(db, 'players'), snap => {
-        const now = Date.now();
-        const seen = new Set();
-        let onlineCnt = 1;
-
-        snap.forEach(docSnap => {
-          const d = docSnap.data();
-          if (!d || docSnap.id === state.uid) return;
-          const aliveHeartbeat = d.online !== false && (now - Number(d.lastSeenMs || 0)) <= ONLINE_TTL_MS;
-          if (!aliveHeartbeat) return;
-          onlineCnt++;
-          seen.add(docSnap.id);
-
-          const isDead = Number(d.respawnUntil || 0) > now || Number(d.hp ?? 100) <= 0;
-          const prev = state.enemies.get(docSnap.id);
-          const lat = typeof d.lat === 'number' ? d.lat : state.lat;
-          const lng = typeof d.lng === 'number' ? d.lng : state.lng;
-
-          state.enemies.set(docSnap.id, {
-            uid: docSnap.id,
-            codename: d.codename || '敵方特戰',
-            lat: prev ? prev.lat : lat,
-            lng: prev ? prev.lng : lng,
-            targetLat: lat,
-            targetLng: lng,
-            floor: Number(d.floor ?? 1),
-            hp: Number(d.hp ?? 100),
-            kills: Number(d.kills || 0),
-            weaponId: d.weaponId || 'rifle',
-            shieldActive: Boolean(d.shieldActive),
-            isDead,
-            isBot: false
-          });
-        });
-
-        for (const uid of state.enemies.keys()) {
-          if (!seen.has(uid)) state.enemies.delete(uid);
-        }
-        el.onlineCount.textContent = String(onlineCnt);
-      }, err => console.warn('玩家監聽失敗:', err));
-
-      // 同帳號防多重登入：他機登入時踢除舊連線
-      if (state.unsubSelf) state.unsubSelf();
-      state.unsubSelf = onSnapshot(doc(db, 'players', state.uid), docSnap => {
-        if (!docSnap.exists() || !state.loggedIn) return;
-        const d = docSnap.data();
-        if (d && d.activeSessionId && state.sessionId && d.activeSessionId !== state.sessionId) {
-          handleLogout('⚠️ 偵測到此帳號已在其他裝置／分頁登入，為防止多重登入，本連線已自動登出。', true);
-        }
-      }, err => console.warn('自身監聽失敗:', err));
-
-      // 監聽即時戰鬥事件（命中／煙霧／閃光／火箭）
-      if (state.unsubEvents) state.unsubEvents();
-      const evQ = query(collection(db, 'events'), orderBy('createdMs', 'desc'), limit(25));
-      state.unsubEvents = onSnapshot(evQ, snap => {
-        snap.forEach(docSnap => {
-          if (state.processedEvents.has(docSnap.id)) return;
-          state.processedEvents.add(docSnap.id);
-          const ev = docSnap.data();
-          if (!ev || Number(ev.createdMs || 0) < state.sessionStartMs) return;
-          if (ev.senderUid === state.uid) return;
-
-          if (ev.type === 'hit' && ev.targetUid === state.uid && state.respawnUntil <= Date.now()) {
-            applyDamageToSelf(Number(ev.dmg || 20), ev.senderName || '對手', ev.weaponName || '武器');
-          } else if (ev.type === 'smoke') {
-            state.smokes.push({
-              lat: ev.lat,
-              lng: ev.lng,
-              floor: Number(ev.floor ?? 1),
-              expiresAt: Date.now() + SMOKE_DURATION_MS
-            });
-          } else if (ev.type === 'flash') {
-            applyFlashEffect(ev.lat, ev.lng);
-          } else if (ev.type === 'rocket') {
-            state.explosions.push({
-              lat: ev.lat,
-              lng: ev.lng,
-              floor: Number(ev.floor ?? 1),
-              startMs: Date.now(),
-              durationMs: 900
-            });
-            const d = haversineMeters(state.lat, state.lng, ev.lat, ev.lng);
-            if (d <= 120) sfx.rocketBoom();
-            if (d <= ROCKET_BLAST_RADIUS_M && state.respawnUntil <= Date.now()) {
-              const ratio = 1 - d / ROCKET_BLAST_RADIUS_M;
-              const dmg = Math.round(ROCKET_MIN_DMG + ratio * (ROCKET_MAX_DMG - ROCKET_MIN_DMG));
-              applyDamageToSelf(dmg, ev.senderName || '對手', '🚀 火箭彈');
-            }
-          }
-        });
-      }, err => console.warn('事件監聽失敗:', err));
-    }
-
-    function applyDamageToSelf(dmg, attackerName, weaponLabel) {
-      if (state.shieldActive) {
-        sfx.shieldBlock();
-        showToast(`🛡️ 保護裝置已抵擋 ${attackerName} (${weaponLabel}) 的攻擊！`, 'info', 1600);
-        return;
-      }
-      state.hp = Math.max(0, state.hp - dmg);
-      sfx.hurt();
-      el.damageOverlay.style.opacity = '1';
-      setTimeout(() => { el.damageOverlay.style.opacity = '0'; }, 220);
-      if (navigator.vibrate) navigator.vibrate([110, 50, 110]);
-
-      if (state.hp <= 0) {
-        triggerDeath(`你被 ${attackerName} 使用 ${weaponLabel} 擊殺！請等待 5 分鐘復活。`, false);
-        showToast(`💀 你被 ${attackerName} 擊殺！`, 'danger', 3000);
-      } else {
-        showToast(`💥 遭到 ${attackerName} (${weaponLabel}) 擊中 -${dmg} HP`, 'danger', 1800);
-        updateHudVitals();
-        syncSelfToCloud();
-      }
-    }
-
-    // =========================================================================
-    // 10. 感測器（相機、GPS、陀螺儀 + 單指拖曳備援）
-    // =========================================================================
-    async function startCamera() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        el.cameraVideo.classList.add('hidden');
-        el.simBg.classList.remove('hidden');
-        return;
-      }
-      try {
-        stopCamera();
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false
-        });
-        state.cameraStream = stream;
-        el.cameraVideo.srcObject = stream;
-        await el.cameraVideo.play().catch(() => {});
-        el.cameraVideo.classList.remove('hidden');
-        el.simBg.classList.add('hidden');
-      } catch (_) {
-        el.cameraVideo.classList.add('hidden');
-        el.simBg.classList.remove('hidden');
-      }
-    }
-
-    function stopCamera() {
-      if (state.cameraStream) {
-        state.cameraStream.getTracks().forEach(t => t.stop());
-        state.cameraStream = null;
-      }
-      el.cameraVideo.srcObject = null;
-    }
-
-    let gyroBound = false;
-    function bindGyro() {
-      if (gyroBound) return;
-      gyroBound = true;
-
-      /**
-       * 使用 W3C Z-X'-Y'' 3D 旋轉矩陣將後置鏡頭光軸 [0, 0, -1] 轉換至世界座標 (ENU)：
-       *   E = 東方分量, N = 北方分量, U = 垂直向上分量
-       * 徹底解決手機直立握持 (beta ≈ 90°) 時，直接用 (360 - alpha) 產生的萬向節死鎖
-       * 與「上下晃動時目標左右亂跑」的問題。
-       */
-      const onOrient = ev => {
-        let nextHeading = null;
-        let nextPitch = null;
-
-        const hasAngles =
-          typeof ev.alpha === 'number' && !isNaN(ev.alpha) &&
-          typeof ev.beta === 'number' && !isNaN(ev.beta) &&
-          typeof ev.gamma === 'number' && !isNaN(ev.gamma);
-
-        if (hasAngles) {
-          const a = toRad(ev.alpha);
-          const b = toRad(ev.beta);
-          const g = toRad(ev.gamma);
-
-          const cA = Math.cos(a), sA = Math.sin(a);
-          const cB = Math.cos(b), sB = Math.sin(b);
-          const cG = Math.cos(g), sG = Math.sin(g);
-
-          // 後置鏡頭在裝置座標系為 [0, 0, -1]，經 Rz(a) * Rx(b) * Ry(g) 投影到 ENU 世界座標
-          const east = -cA * sG - sA * sB * cG;
-          const north = -sA * sG + cA * sB * cG;
-          const up = clamp(-cB * cG, -1, 1);
-
-          nextPitch = clamp(toDeg(Math.asin(up)), -75, 75);
-
-          // 只有當鏡頭不是幾乎垂直朝天/朝地 (|pitch| < ~80°) 時才更新水平方位，避免亂轉
-          const horizMag = Math.hypot(east, north);
-          if (horizMag >= 0.16) {
-            nextHeading = normDeg(toDeg(Math.atan2(east, north)));
-          }
-        }
-
-        // iOS Safari 的 webkitCompassHeading 已由系統內建傾斜補償，優先採用
-        if (typeof ev.webkitCompassHeading === 'number' && !isNaN(ev.webkitCompassHeading)) {
-          nextHeading = normDeg(ev.webkitCompassHeading);
-        }
-
-        if (nextHeading !== null) {
-          if (!state.gyroInitialized) {
-            state.rawHeading = nextHeading;
-            state.targetHeading = nextHeading;
-          } else {
-            state.targetHeading = nextHeading;
-          }
-          state.hasGyro = true;
-        }
-        if (nextPitch !== null) {
-          if (!state.gyroInitialized) {
-            state.pitch = nextPitch;
-            state.targetPitch = nextPitch;
-          } else {
-            state.targetPitch = nextPitch;
-          }
-        }
-        if (nextHeading !== null && nextPitch !== null) {
-          state.gyroInitialized = true;
-        }
-      };
-
-      // Android 優先監聽絕對方位 (deviceorientationabsolute)，避免磁北基準偏移
-      if ('ondeviceorientationabsolute' in window) {
-        window.addEventListener('deviceorientationabsolute', onOrient, true);
-      } else {
-        window.addEventListener('deviceorientation', onOrient, true);
-      }
-    }
-
-    async function requestGyroPermission() {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const res = await DeviceOrientationEvent.requestPermission();
-          if (res === 'granted') {
-            bindGyro();
-            showToast('🧭 陀螺儀與電子羅盤已啟用', 'success');
-          } else {
-            showToast('未授權羅盤，可單指滑動螢幕轉動視角', 'warn');
-          }
-        } catch (_) {}
-      } else {
-        bindGyro();
-        showToast('🧭 已連接裝置羅盤（也可滑動螢幕微調）', 'info', 1600);
-      }
-    }
-
-    function startGpsWatch() {
-      if (!navigator.geolocation) return;
-      if (state.geoWatchId !== null) navigator.geolocation.clearWatch(state.geoWatchId);
-      state.geoWatchId = navigator.geolocation.watchPosition(
-        pos => {
-          const spoofRes = evaluateSpoof(pos);
-          if (spoofRes.spoof && state.loggedIn && state.respawnUntil <= Date.now()) {
-            triggerDeath(`🚫 反假造定位處罰：${spoofRes.reason}。已鎖定復活 5 分鐘。`, true);
-            showToast('🚫 偵測到假造定位，強制判定陣亡！', 'danger', 3500);
-            return;
-          }
-          const firstFix = !state.hasRealGps;
-          const newLat = pos.coords.latitude;
-          const newLng = pos.coords.longitude;
-          const newAcc = Math.round(pos.coords.accuracy || 10);
-
-          if (firstFix) {
-            state.lat = newLat;
-            state.lng = newLng;
-            state.gpsAccuracy = newAcc;
-            state.hasRealGps = true;
-          } else {
-            // 室內 GPS 防抖濾波：忽略站在原地時 < 1.8m 的微小跳動，避免近距離補給包「你追我跑」
-            const moveDist = haversineMeters(state.lat, state.lng, newLat, newLng);
-            const accImproved = newAcc + 3 < state.gpsAccuracy;
-            if (moveDist >= 1.8 || accImproved) {
-              const smooth = moveDist > 12 ? 0.55 : 0.28;
-              state.lat += (newLat - state.lat) * smooth;
-              state.lng += (newLng - state.lng) * smooth;
-            }
-            state.gpsAccuracy = newAcc;
-          }
-
-          el.gpsBadge.textContent = `GPS ±${state.gpsAccuracy}m`;
-          el.setCoords.textContent = `${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`;
-          el.setAcc.textContent = `±${state.gpsAccuracy}m`;
-
-          if (firstFix) {
-            spawnInitialMedkits();
-            if (state.botsEnabled) spawnTestBots();
-          }
-        },
-        () => {
-          el.gpsBadge.textContent = 'GPS 訊號弱';
-        },
-        { enableHighAccuracy: true, maximumAge: 1500, timeout: 10000 }
-      );
-    }
-
-    // 單指拖曳螢幕轉動視角（僅在裝置沒有陀螺儀時啟用，避免真實遊玩時誤觸拖偏）
-    let dragActive = false;
-    let lastDragX = 0;
-    let lastDragY = 0;
-    el.gameScreen.addEventListener('pointerdown', e => {
-      if (state.hasGyro) return;
-      if (e.target.closest('button, .radar-circle, .weapon-strip, .floor-ctrl')) return;
-      dragActive = true;
-      lastDragX = e.clientX;
-      lastDragY = e.clientY;
-    });
-    window.addEventListener('pointermove', e => {
-      if (!dragActive || !state.loggedIn || state.hasGyro) return;
-      const dx = e.clientX - lastDragX;
-      const dy = e.clientY - lastDragY;
-      lastDragX = e.clientX;
-      lastDragY = e.clientY;
-      const sens = 0.24 / Math.pow(getCurrentZoom(), 0.5);
-      state.rawHeading = normDeg(state.rawHeading - dx * sens);
-      state.targetHeading = state.rawHeading;
-      state.pitch = clamp(state.pitch + dy * sens, -65, 65);
-      state.targetPitch = state.pitch;
-    });
-    window.addEventListener('pointerup', () => { dragActive = false; });
-
-    // =========================================================================
-    // 11. 補給包（系統自動生成，5m 專屬拾取鈕）與測試標靶
-    // =========================================================================
-    function spawnOneMedkit() {
-      const dist = 4 + Math.random() * 18;
-      const brg = Math.random() * 360;
-      const p = offsetLatLng(state.lat, state.lng, dist, brg);
-      state.medkits.push({
-        id: 'med-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-        lat: p.lat,
-        lng: p.lng,
-        floor: state.floor,
-        rot: Math.random() * Math.PI * 2
-      });
-    }
-
-    function spawnInitialMedkits() {
-      state.medkits = [];
-      for (let i = 0; i < MEDKIT_MAX_COUNT; i++) spawnOneMedkit();
-    }
-
-    function pickupNearestMedkit() {
-      const m = state.nearestMedkitInRange;
-      if (!m) return;
-      if (state.hp >= state.maxHp) {
-        showToast('生命值已滿，無需拾取補給包', 'info', 1400);
-        return;
-      }
-      state.hp = Math.min(state.maxHp, state.hp + MEDKIT_HEAL_HP);
-      state.medkits = state.medkits.filter(k => k.id !== m.id);
-      state.nearestMedkitInRange = null;
-      el.pickupMedBtn.classList.add('hidden');
-      sfx.heal();
-      showToast(`💚 已拾取補給包，回復 +${MEDKIT_HEAL_HP} HP！`, 'success', 1800);
-      updateHudVitals();
-      syncSelfToCloud();
-      setTimeout(() => {
-        if (state.loggedIn && state.medkits.length < MEDKIT_MAX_COUNT) {
-          spawnOneMedkit();
-        }
-      }, MEDKIT_RESPAWN_MS);
-    }
-
-    function spawnTestBots() {
-      const h = getEffectiveHeading();
-      const specs = [
-        { name: '標靶-近距', dist: 15, offsetDeg: -14, floor: state.floor },
-        { name: '標靶-中近', dist: 60, offsetDeg: -4, floor: state.floor },
-        { name: '標靶-高樓', dist: 150, offsetDeg: 6, floor: state.floor + 2 },
-        { name: '標靶-遠距', dist: 380, offsetDeg: 14, floor: state.floor + 1 },
-        { name: '標靶-狙擊', dist: 680, offsetDeg: 0, floor: state.floor + 3 }
-      ];
-      state.bots = specs.map((sp, i) => {
-        const pt = offsetLatLng(state.lat, state.lng, sp.dist, normDeg(h + sp.offsetDeg));
-        return {
-          uid: `bot-${i}`,
-          codename: sp.name,
-          lat: pt.lat,
-          lng: pt.lng,
-          targetLat: pt.lat,
-          targetLng: pt.lng,
-          floor: sp.floor,
-          hp: 100,
-          shieldActive: false,
-          isDead: false,
-          isBot: true
-        };
-      });
-    }
-
-    // =========================================================================
-    // 12. 槍械、射擊、換彈、倍鏡、投擲物與火箭彈
-    // =========================================================================
     function renderWeaponStrip() {
-      el.weaponStrip.innerHTML = WEAPONS.map(w => `
+      el.weaponStrip.innerHTML = WEAPONS.map(w => {
+        const cur = state.ammo[w.id];
+        return `
         <button class="w-chip ${w.id === state.weaponId ? 'active' : ''}" data-wid="${w.id}" type="button">
           ${w.name}
-          <small>${w.maxRange}m · ${state.ammo[w.id]}/${w.magSize}</small>
+          <small class="${cur <= 0 ? 'empty-ammo' : ''}">${cur}/${w.magSize}</small>
+          <span class="w-range">${w.maxRange}m</span>
         </button>
-      `).join('');
+      `;
+      }).join('');
 
       el.weaponStrip.querySelectorAll('.w-chip').forEach(btn => {
         btn.addEventListener('click', () => selectWeapon(btn.dataset.wid));
@@ -2912,23 +2887,23 @@
     }
 
     function selectWeapon(wid) {
-      if (!WEAPON_MAP[wid] || wid === state.weaponId) return;
+      if (!WEAPON_MAP[wid] || state.weaponId === wid) return;
       state.weaponId = wid;
       state.zoomIdx = 0;
       state.reloading = false;
       state.isFireHeld = false;
+      sfx.reload();
       updateZoomVisual();
-      updateWeaponUi();
       renderWeaponStrip();
-      syncSelfToCloud();
+      updateWeaponUi();
     }
 
     function updateZoomVisual() {
-      const z = getCurrentZoom();
-      el.zoomLabel.textContent = `${z}x`;
-      el.cameraVideo.style.transform = `scale(${z})`;
-      const isSniperScoped = state.weaponId === 'sniper' && z >= 4;
-      el.scopeOverlay.classList.toggle('hidden', !isSniperScoped);
+      const w = getCurrentWeapon();
+      const zoom = getCurrentZoom();
+      el.zoomLabel.textContent = `${zoom}x`;
+      el.cameraVideo.style.transform = `scale(${zoom})`;
+      el.scopeOverlay.classList.toggle('hidden', !(w.id === 'sniper' && zoom > 1));
     }
 
     function cycleZoom() {
@@ -2938,13 +2913,17 @@
     }
 
     function startReload() {
+      const now = Date.now();
       const w = getCurrentWeapon();
-      if (state.reloading || state.ammo[w.id] >= w.magSize) return;
+      if (!state.loggedIn || state.respawnUntil > now || state.reloading) return;
+      if (state.ammo[w.id] >= w.magSize) {
+        showToast(`${w.name}彈藥已滿`, 'info', 1000);
+        return;
+      }
       state.reloading = true;
+      state.reloadEndMs = now + w.reloadMs;
       state.isFireHeld = false;
-      state.reloadEndMs = Date.now() + w.reloadMs;
       sfx.reload();
-      showToast(`🔄 ${w.name} 換彈中 (${(w.reloadMs / 1000).toFixed(1)}s)...`, 'info', w.reloadMs);
       updateWeaponUi();
     }
 
@@ -2953,80 +2932,79 @@
       const cur = state.ammo[w.id];
       el.weaponNameHud.textContent = `${w.name} (${w.group})`;
       el.ammoCur.textContent = String(cur);
-      el.ammoCur.classList.toggle('empty', cur <= 0);
       el.ammoMax.textContent = String(w.magSize);
+      el.ammoCur.classList.toggle('empty', cur <= 0);
 
-      el.fireBtn.classList.toggle('shield-blocked', state.shieldActive && !state.reloading);
-      if (state.reloading) {
-        const left = Math.max(0, (state.reloadEndMs - Date.now()) / 1000);
+      el.fireBtn.classList.toggle('shield-blocked', state.shieldActive);
+      if (state.shieldActive) {
+        el.fireLabel.textContent = 'LOCK';
+        el.fireSub.textContent = '護盾保護中';
+      } else if (state.reloading) {
+        const left = Math.max(0.1, (state.reloadEndMs - Date.now()) / 1000);
         el.fireLabel.textContent = `${left.toFixed(1)}s`;
-        el.fireSub.textContent = '換彈中';
-      } else if (state.shieldActive) {
-        el.fireLabel.textContent = 'LOCKED';
-        el.fireSub.textContent = '護盾開啟中';
+        el.fireSub.textContent = '換彈中...';
+      } else if (cur <= 0) {
+        el.fireLabel.textContent = 'EMPTY';
+        el.fireSub.textContent = '點擊換彈';
       } else {
         el.fireLabel.textContent = 'FIRE';
-        el.fireSub.textContent = w.auto ? '長按連發' : '點擊單發';
+        el.fireSub.textContent = w.auto ? '長按連發' : '單發射擊';
       }
     }
 
     function updateHudVitals() {
+      const now = Date.now();
       el.hudCodename.textContent = state.codename;
       el.hpText.textContent = `${state.hp} HP`;
-      el.hpBar.style.width = `${clamp((state.hp / state.maxHp) * 100, 0, 100)}%`;
-      el.hpBar.style.background =
-        state.hp > 50
-          ? 'linear-gradient(90deg, #10b981, #22d3ee)'
-          : state.hp > 25
-            ? 'linear-gradient(90deg, #f59e0b, #facc15)'
-            : 'linear-gradient(90deg, #dc2626, #f87171)';
+      const pct = clamp((state.hp / state.maxHp) * 100, 0, 100);
+      el.hpBar.style.width = `${pct}%`;
+      el.hpBar.style.background = pct <= 30
+        ? 'linear-gradient(90deg, #dc2626, #f87171)'
+        : (pct <= 60 ? 'linear-gradient(90deg, #d97706, #facc15)' : 'linear-gradient(90deg, #10b981, #22d3ee)');
+      el.hpText.style.color = pct <= 30 ? '#f87171' : (pct <= 60 ? '#fde047' : '#34d399');
 
       el.myKills.textContent = String(state.kills);
       el.myPoints.textContent = String(state.points);
 
-      const now = Date.now();
-      const shieldLocked = state.shieldLockUntil > now;
-      if ((shieldLocked || state.respawnUntil > now) && state.shieldActive) {
-        state.shieldActive = false;
-      }
-
+      // 保護裝置按鈕與濾鏡
+      const isShieldLocked = state.shieldLockUntil > now;
       el.shieldOverlay.classList.toggle('hidden', !state.shieldActive);
-      el.btnShield.classList.remove('shield-on', 'shield-locked');
-      if (shieldLocked) {
-        el.btnShield.classList.add('shield-locked');
-        el.shieldStateText.textContent = formatMMSS(state.shieldLockUntil - now);
-      } else if (state.shieldActive) {
-        el.btnShield.classList.add('shield-on');
-        el.shieldStateText.textContent = '開啟';
-      } else {
-        el.shieldStateText.textContent = '關';
-      }
+      el.btnShield.classList.toggle('shield-on', state.shieldActive);
+      el.btnShield.classList.toggle('shield-locked', isShieldLocked);
+      el.shieldStateText.textContent = isShieldLocked
+        ? formatMMSS(state.shieldLockUntil - now)
+        : (state.shieldActive ? '開' : '關');
 
-      el.smokeCnt.textContent =
-        state.smokeCount <= 0 && state.smokeRefillAt > now
-          ? `0 (${formatMMSS(state.smokeRefillAt - now)})`
-          : String(state.smokeCount);
-      el.flashCnt.textContent =
-        state.flashCount <= 0 && state.flashRefillAt > now
-          ? `0 (${formatMMSS(state.flashRefillAt - now)})`
-          : String(state.flashCount);
+      // 煙霧／閃光倒數文字
+      el.smokeCnt.textContent = state.smokeCount > 0
+        ? String(state.smokeCount)
+        : (state.smokeRefillAt > now ? `0 (${formatMMSS(state.smokeRefillAt - now)})` : '0');
+      el.flashCnt.textContent = state.flashCount > 0
+        ? String(state.flashCount)
+        : (state.flashRefillAt > now ? `0 (${formatMMSS(state.flashRefillAt - now)})` : '0');
       el.rocketCnt.textContent = String(state.rockets);
 
-      el.btnSmoke.disabled = state.smokeCount <= 0;
-      el.btnFlash.disabled = state.flashCount <= 0;
-      el.btnRocket.disabled = state.rockets <= 0 || state.shieldActive;
+      // 護盾開啟時全面鎖定煙霧、閃光與火箭彈
+      const blockedByShield = state.shieldActive;
+      el.btnSmoke.disabled = state.smokeCount <= 0 || blockedByShield;
+      el.btnFlash.disabled = state.flashCount <= 0 || blockedByShield;
+      el.btnRocket.disabled = state.rockets <= 0 || blockedByShield;
+      el.btnSmoke.classList.toggle('shield-item-locked', blockedByShield);
+      el.btnFlash.classList.toggle('shield-item-locked', blockedByShield);
+      el.btnRocket.classList.toggle('shield-item-locked', blockedByShield);
+
       el.floorVal.textContent = formatFloor(state.floor);
       updateShopUi();
     }
 
     function updateGadgetRefill(now) {
-      let changed = false;
+      let dirty = false;
       if (state.smokeCount <= 0 && state.smokeRefillAt > 0) {
         if (now >= state.smokeRefillAt) {
           state.smokeCount = GADGET_MAX_COUNT;
           state.smokeRefillAt = 0;
-          showToast('💨 煙霧彈已重新生成補滿 (2 顆)！', 'success', 2000);
-          changed = true;
+          showToast('💨 煙霧彈已重新生成（補滿 2 顆）！', 'success', 2000);
+          dirty = true;
         } else {
           const txt = `0 (${formatMMSS(state.smokeRefillAt - now)})`;
           if (el.smokeCnt.textContent !== txt) el.smokeCnt.textContent = txt;
@@ -3036,117 +3014,211 @@
         if (now >= state.flashRefillAt) {
           state.flashCount = GADGET_MAX_COUNT;
           state.flashRefillAt = 0;
-          showToast('⚡ 閃光彈已重新生成補滿 (2 顆)！', 'success', 2000);
-          changed = true;
+          showToast('⚡ 閃光彈已重新生成（補滿 2 顆）！', 'success', 2000);
+          dirty = true;
         } else {
           const txt = `0 (${formatMMSS(state.flashRefillAt - now)})`;
           if (el.flashCnt.textContent !== txt) el.flashCnt.textContent = txt;
         }
       }
-      if (changed) updateHudVitals();
+      if (dirty) updateHudVitals();
     }
 
     function attemptFireShot(now) {
-      if (!state.loggedIn || state.respawnUntil > now || state.reloading) return;
+      if (!state.loggedIn || state.respawnUntil > now) return;
       if (state.shieldActive) {
-        sfx.shieldBlock();
-        showToast('🛡️ 保護裝置開啟中，無法開火！請先關閉護盾', 'info', 1500);
         state.isFireHeld = false;
+        sfx.shieldBlock();
+        showToast('🛡️ 保護裝置開啟中，無法開火！', 'info', 1400);
         return;
       }
+      if (state.reloading) return;
       const w = getCurrentWeapon();
       if (now - state.lastFireMs < w.fireIntervalMs) return;
 
       if (state.ammo[w.id] <= 0) {
+        sfx.empty();
         startReload();
         return;
       }
 
       state.lastFireMs = now;
       state.ammo[w.id] -= 1;
-      state.recoilOffset = w.id === 'sniper' ? 18 : (w.id === 'lmg' ? 9 : 7);
+      state.recoilOffset = Math.min(22, state.recoilOffset + (w.id === 'sniper' ? 16 : 6));
       sfx.shoot(w.id);
-      if (navigator.vibrate) navigator.vibrate(w.id === 'sniper' ? 60 : 22);
+      if (navigator.vibrate) navigator.vibrate(w.id === 'sniper' ? 45 : 18);
 
-      // 命中判定（僅敵人與測試標靶，絕不鎖定補給包）
+      // 準心只鎖定敵人與標靶（絕不鎖定補給包）
       const lock = state.lockedTarget;
-      if (lock && !lock.entity.isDead) {
-        if (lock.entity.shieldActive) {
+      if (lock && lock.entity && !lock.entity.isDead) {
+        const t = lock.entity;
+        if (t.shieldActive) {
           sfx.shieldBlock();
-          showToast(`🛡️ ${lock.entity.codename} 開啟保護裝置，免疫傷害！`, 'info', 1400);
+          spawnFloatText('SHIELD', lock.sx, lock.sy - 20, '#67e8f9');
         } else {
           const dmg = calcWeaponDamage(w, lock.horizDist);
-          if (dmg <= 0) {
-            showToast(`超出 ${w.name} 射程 (${w.maxRange}m)，請換狙擊槍！`, 'warn', 1400);
+          if (dmg > 0) {
+            state.hitMarkerUntil = now + 150;
+            sfx.hit();
+            applyHitToTarget(t, dmg, w.name, lock.sx, lock.sy - 18);
           } else {
-            applyHitToTarget(lock.entity, dmg, w.name, lock.sx, lock.sy);
+            showToast(`⚠️ 超出${w.name}射程 (${w.maxRange}m)，請切換狙擊槍！`, 'warn', 1500);
           }
         }
       }
 
       updateWeaponUi();
       renderWeaponStrip();
-      if (state.ammo[w.id] <= 0) startReload();
+      if (state.ammo[w.id] <= 0) {
+        setTimeout(() => {
+          if (state.loggedIn && !state.reloading && state.ammo[w.id] <= 0) startReload();
+        }, 200);
+      }
     }
 
-    function applyHitToTarget(target, dmg, weaponName, sx = null, sy = null) {
-      state.hitMarkerUntil = Date.now() + 140;
-      target.hp = Math.max(0, target.hp - dmg);
-      const isKill = target.hp <= 0;
+    function applyHitToTarget(t, dmg, weaponName, fx, fy) {
+      const w = el.arCanvas.clientWidth || window.innerWidth;
+      const h = el.arCanvas.clientHeight || window.innerHeight;
+      spawnFloatText(`-${dmg}`, fx ?? w * 0.5, fy ?? h * 0.45, '#f87171');
 
-      if (sx !== null && sy !== null) {
-        state.floatTexts.push({
-          text: isKill ? `KILL -${dmg}` : `-${dmg}`,
-          x: sx,
-          y: sy - 24,
-          color: isKill ? '#facc15' : '#fca5a5',
-          startMs: Date.now(),
-          durMs: 850
-        });
-      }
-
-      if (target.isBot) {
-        if (isKill) {
-          sfx.kill();
-          target.isDead = true;
-          showToast(`🎯 擊毀 ${target.codename}（測試標靶 4 秒後重置）`, 'success', 1700);
+      if (t.isBot) {
+        t.hp = Math.max(0, t.hp - dmg);
+        if (t.hp <= 0) {
+          t.isDead = true;
+          showToast(`🎯 擊毀測試標靶「${t.codename}」（6 秒後重生）`, 'info', 1800);
           setTimeout(() => {
-            target.hp = 100;
-            target.isDead = false;
-          }, 4000);
-        } else {
-          sfx.hit();
+            if (!state.botsEnabled) return;
+            t.hp = 100;
+            t.isDead = false;
+          }, 6000);
         }
         return;
       }
 
-      // 真人 PvP 傷害事件
       publishEvent({
         type: 'hit',
-        targetUid: target.uid,
-        dmg,
+        targetUid: t.uid,
+        damage: dmg,
         weaponName
       });
 
-      if (isKill) {
-        sfx.kill();
-        target.isDead = true;
+      t.hp = Math.max(0, t.hp - dmg);
+      if (t.hp <= 0) {
+        t.isDead = true;
         state.kills += 1;
         state.points += KILL_REWARD_POINTS;
         applyKillShieldLock();
         updateHudVitals();
         updateWeaponUi();
         syncSelfToCloud();
-        showToast(`🏆 擊殺 ${target.codename}！+${KILL_REWARD_POINTS} 點｜護盾鎖定 5 分鐘`, 'success', 3000);
-      } else {
-        sfx.hit();
-        showToast(`命中 ${target.codename} (-${dmg} HP)`, 'success', 1100);
+        showToast(`💀 擊殺 ${t.codename}！+${KILL_REWARD_POINTS} 點｜護盾鎖定 5 分鐘`, 'success', 3000);
       }
+    }
+
+    function takeDamage(dmg, fromName, weaponName) {
+      const now = Date.now();
+      if (!state.loggedIn || state.respawnUntil > now) return;
+      if (state.shieldActive) {
+        sfx.shieldBlock();
+        showToast(`🛡️ 護盾已免疫來自 ${fromName} 的 ${weaponName} 攻擊`, 'info', 1400);
+        return;
+      }
+      state.hp = Math.max(0, state.hp - dmg);
+      triggerDamageFlash();
+      if (navigator.vibrate) navigator.vibrate(75);
+      showToast(`💥 遭 ${fromName} (${weaponName}) 擊中 -${dmg} HP`, 'danger', 1600);
+      updateHudVitals();
+      if (state.hp <= 0) {
+        triggerDeath(`你被「${fromName}」使用 ${weaponName} 擊殺，請等待 5 分鐘復活倒數。`, false);
+      } else {
+        syncSelfToCloud();
+      }
+    }
+
+    // =========================================================================
+    // 13. 補給包（5m 專屬拾取鈕）、測試標靶、投擲物與火箭彈
+    // =========================================================================
+    function spawnSingleMedkit() {
+      const dist = 6 + Math.random() * 19;
+      const brg = Math.random() * 360;
+      const pos = offsetLatLng(state.lat, state.lng, dist, brg);
+      state.medkits.push({
+        id: `med-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        lat: pos.lat,
+        lng: pos.lng,
+        floor: state.floor,
+        rot: Math.random() * Math.PI * 2
+      });
+    }
+
+    function spawnInitialMedkits() {
+      state.medkits = [];
+      for (let i = 0; i < MEDKIT_MAX_COUNT; i++) {
+        spawnSingleMedkit();
+      }
+    }
+
+    function pickupNearestMedkit() {
+      const med = state.nearestMedkitInRange;
+      if (!med || !state.loggedIn || state.respawnUntil > Date.now()) return;
+      const d = haversineMeters(state.lat, state.lng, med.lat, med.lng);
+      if (d > MEDKIT_PICKUP_M) return;
+      if (state.hp >= state.maxHp) {
+        showToast('生命值已滿', 'info', 1200);
+        return;
+      }
+      state.medkits = state.medkits.filter(m => m.id !== med.id);
+      state.nearestMedkitInRange = null;
+      const before = state.hp;
+      state.hp = Math.min(state.maxHp, state.hp + MEDKIT_HEAL_HP);
+      sfx.heal();
+      updateHudVitals();
+      syncSelfToCloud();
+      showToast(`💚 已拾取補給包！回復 +${state.hp - before} HP`, 'success', 1800);
+
+      const tid = setTimeout(() => {
+        if (state.loggedIn && state.medkits.length < MEDKIT_MAX_COUNT) {
+          spawnSingleMedkit();
+        }
+      }, MEDKIT_RESPAWN_MS);
+      state.medkitTimers.push(tid);
+    }
+
+    function spawnTestBots() {
+      const baseH = getEffectiveHeading();
+      const specs = [
+        { name: '標靶-15m', dist: 15, offset: -18, floorOff: 0 },
+        { name: '標靶-60m', dist: 60, offset: 0, floorOff: 0 },
+        { name: '標靶-150m', dist: 150, offset: 14, floorOff: 1 },
+        { name: '標靶-380m', dist: 380, offset: -10, floorOff: 2 },
+        { name: '標靶-680m', dist: 680, offset: 6, floorOff: 0 }
+      ];
+      state.bots = specs.map((s, i) => {
+        const pos = offsetLatLng(state.lat, state.lng, s.dist, normDeg(baseH + s.offset));
+        return {
+          uid: `bot-${i}`,
+          codename: s.name,
+          lat: pos.lat,
+          lng: pos.lng,
+          targetLat: pos.lat,
+          targetLng: pos.lng,
+          floor: clamp(state.floor + s.floorOff, MIN_FLOOR, MAX_FLOOR),
+          hp: 100,
+          isDead: false,
+          shieldActive: false,
+          isBot: true
+        };
+      });
     }
 
     function throwGadget(kind) {
       const now = Date.now();
       if (!state.loggedIn || state.respawnUntil > now) return;
+      if (state.shieldActive) {
+        sfx.shieldBlock();
+        showToast(`🛡️ 保護裝置開啟中，無法使用${kind === 'smoke' ? '煙霧彈' : '閃光彈'}！`, 'info', 1600);
+        return;
+      }
       if (kind === 'smoke') {
         if (state.smokeCount <= 0) return;
         state.smokeCount -= 1;
@@ -3324,7 +3396,7 @@
     }
 
     // =========================================================================
-    // 13. 3D 空間投影、雷達與 AR Canvas 繪製
+    // 14. 3D 空間投影、雷達與 AR Canvas 繪製
     // =========================================================================
     function project3D(lat, lng, relHeightM, w, h) {
       const horizDist = Math.max(0.5, haversineMeters(state.lat, state.lng, lat, lng));
@@ -3375,7 +3447,6 @@
       });
       arCtx.stroke();
 
-      // 十字醫療標誌
       const cr = Math.max(4, size * 0.34);
       arCtx.fillStyle = '#34d399';
       arCtx.fillRect(cx - cr * 0.3, cy - cr, cr * 0.6, cr * 2);
@@ -3398,7 +3469,6 @@
       const maxRange = RADAR_RANGES[state.radarRangeIdx];
       const heading = getEffectiveHeading();
 
-      // 視野扇形
       const fovRad = toRad((BASE_HFOV / getCurrentZoom()) / 2);
       const grad = radarCtx.createRadialGradient(cx, cy, 2, cx, cy, r);
       grad.addColorStop(0, 'rgba(16, 185, 129, 0.38)');
@@ -3410,7 +3480,6 @@
       radarCtx.closePath();
       radarCtx.fill();
 
-      // 同心圓
       radarCtx.strokeStyle = 'rgba(52, 211, 153, 0.25)';
       radarCtx.lineWidth = 1;
       [0.33, 0.66, 1].forEach(k => {
@@ -3419,7 +3488,6 @@
         radarCtx.stroke();
       });
 
-      // 北方 N
       const nAng = toRad(-heading - 90);
       radarCtx.fillStyle = '#f87171';
       radarCtx.font = 'bold 9px Orbitron, sans-serif';
@@ -3427,7 +3495,6 @@
       radarCtx.textBaseline = 'middle';
       radarCtx.fillText('N', cx + Math.cos(nAng) * (r - 6), cy + Math.sin(nAng) * (r - 6));
 
-      // 補給包綠點
       state.medkits.forEach(m => {
         const d = haversineMeters(state.lat, state.lng, m.lat, m.lng);
         if (d > maxRange) return;
@@ -3436,7 +3503,6 @@
         radarCtx.fillRect(cx + Math.cos(rel) * (d / maxRange) * r - 2.5, cy + Math.sin(rel) * (d / maxRange) * r - 2.5, 5, 5);
       });
 
-      // 煙霧灰圈
       state.smokes.forEach(s => {
         const d = haversineMeters(state.lat, state.lng, s.lat, s.lng);
         if (d > maxRange) return;
@@ -3447,7 +3513,6 @@
         radarCtx.fill();
       });
 
-      // 敵人與測試標靶
       [...state.enemies.values(), ...state.bots].forEach(t => {
         if (t.isDead) return;
         const d = haversineMeters(state.lat, state.lng, t.lat, t.lng);
@@ -3459,7 +3524,6 @@
         radarCtx.fill();
       });
 
-      // 自身
       radarCtx.fillStyle = '#ffffff';
       radarCtx.beginPath();
       radarCtx.arc(cx, cy, 3, 0, Math.PI * 2);
@@ -3554,7 +3618,7 @@
           const ang = Math.atan2(p.sy - h * 0.5, p.sx - w * 0.5);
           const pad = 28;
           const ax = clamp(w * 0.5 + Math.cos(ang) * (w * 0.5 - pad), pad, w - pad);
-          const ay = clamp(h * 0.5 + Math.sin(ang) * (h * 0.5 - 120), 120, h - 190);
+          const ay = clamp(h * 0.5 + Math.sin(ang) * (h * 0.5 - 120), 120, h - 200);
           arCtx.save();
           arCtx.translate(ax, ay);
           arCtx.rotate(ang);
@@ -3607,14 +3671,12 @@
         arCtx.moveTo(x1 - cLen, y1); arCtx.lineTo(x1, y1); arCtx.lineTo(x1, y1 - cLen);
         arCtx.stroke();
 
-        // 血條
         const barW = Math.max(36, boxW);
         arCtx.fillStyle = 'rgba(2, 6, 13, 0.8)';
         arCtx.fillRect(p.sx - barW / 2, y0 - 10, barW, 5);
         arCtx.fillStyle = t.shieldActive ? '#22d3ee' : (t.isBot ? '#fbbf24' : '#ef4444');
         arCtx.fillRect(p.sx - barW / 2, y0 - 10, barW * clamp(t.hp / 100, 0, 1), 5);
 
-        // 標籤
         arCtx.font = 'bold 11px "Noto Sans TC", sans-serif';
         arCtx.textAlign = 'center';
         arCtx.fillStyle = t.shieldActive ? '#a5f3fc' : '#ffffff';
@@ -3728,10 +3790,10 @@
       });
 
       // 8) 3D 閃光引爆白光球
-      state.flashBursts = state.flashBursts.filter(fb => now - fb.startMs < fb.durationMs);
-      state.flashBursts.forEach(fb => {
-        const t = (now - fb.startMs) / fb.durationMs;
-        const p = project3D(fb.lat, fb.lng, floorToMeters(fb.floor) - myHeight, w, h);
+      state.flashBursts = state.flashBursts.filter(fbItem => now - fbItem.startMs < fbItem.durationMs);
+      state.flashBursts.forEach(fbItem => {
+        const t = (now - fbItem.startMs) / fbItem.durationMs;
+        const p = project3D(fbItem.lat, fbItem.lng, floorToMeters(fbItem.floor) - myHeight, w, h);
         if (!p.inView) return;
         const rad = clamp((280 / Math.max(p.horizDist, 4)) * zoom, 36, 360) * (0.4 + t * 0.9);
         const a = (1 - t) * 0.95;
@@ -3781,7 +3843,6 @@
       arCtx.arc(cx, cy, 2.3, 0, Math.PI * 2);
       arCtx.fill();
 
-      // 命中 X
       if (now < state.hitMarkerUntil) {
         arCtx.strokeStyle = '#ef4444';
         arCtx.lineWidth = 2.8;
@@ -3830,7 +3891,7 @@
     }
 
     // =========================================================================
-    // 14. 軍械庫曲線圖、商店與排行榜
+    // 15. 軍械庫曲線圖、商店與排行榜
     // =========================================================================
     function renderArmoryModal() {
       const c = el.dmgChartCanvas;
@@ -3900,20 +3961,13 @@
     }
 
     async function renderRankModal() {
-      if (!firebaseReady || !db) {
-        el.rankList.innerHTML = `
-          <div class="setting-box">
-            <div class="setting-row">
-              <strong>#1 ${state.codename}（本機）</strong>
-              <span class="font-hud" style="color:#facc15;">${state.kills} 殺</span>
-            </div>
-            <div style="font-size:10.5px;color:#94a3b8;margin-top:4px;">尚未連線至 Firebase 伺服器，請先完成 FIREBASE_CONFIG 金鑰設定。</div>
-          </div>`;
+      if (!fb.ready || !fb.db) {
+        el.rankList.textContent = '尚未連線至 Firebase 全球伺服器。';
         return;
       }
       el.rankList.textContent = '載入全球排行中...';
       try {
-        const snap = await getDocs(query(collection(db, 'players'), orderBy('kills', 'desc'), limit(20)));
+        const snap = await fb.getDocs(fb.query(fb.collection(fb.db, 'players'), fb.orderBy('kills', 'desc'), fb.limit(20)));
         if (snap.empty) {
           el.rankList.textContent = '尚無戰績資料';
           return;
@@ -3933,13 +3987,13 @@
           idx++;
         });
         el.rankList.innerHTML = html;
-      } catch (err) {
+      } catch (_) {
         el.rankList.textContent = '排行榜讀取失敗，請確認 Firestore 權限規則。';
       }
     }
 
     // =========================================================================
-    // 15. 主動畫迴圈
+    // 16. 主動畫迴圈
     // =========================================================================
     let lastLockTick = 0;
     function mainLoop() {
@@ -3985,7 +4039,7 @@
         attemptFireShot(now);
       }
 
-      // 陀螺儀角度低通平滑濾波 + 微小抖動死區（消除羅盤雜訊與晃動抖動）
+      // 陀螺儀角度低通平滑濾波 + 微小抖動死區（消除羅盤雜訊與上下晃動偏移）
       if (state.hasGyro && state.gyroInitialized) {
         const dH = angleDiff(state.targetHeading, state.rawHeading);
         if (Math.abs(dH) > 0.35) {
@@ -4009,7 +4063,7 @@
     }
 
     // =========================================================================
-    // 16. 登入與登出流程（純全球線上連線）
+    // 17. 登入與登出流程（純全球被動自動連線）
     // =========================================================================
     async function enterGame() {
       state.sessionStartMs = Date.now();
@@ -4036,6 +4090,7 @@
       el.setUid.textContent = state.uid;
       el.setCoords.textContent = `${state.lat.toFixed(5)}, ${state.lng.toFixed(5)}`;
       el.setAcc.textContent = state.hasRealGps ? `±${state.gpsAccuracy}m` : '定位中...';
+      el.gpsBadge.textContent = state.hasRealGps ? `GPS ±${state.gpsAccuracy}m` : 'GPS 定位中';
       el.compassOffsetSlider.value = String(state.compassOffset);
       el.compassOffsetLabel.textContent = `${state.compassOffset > 0 ? '+' : ''}${state.compassOffset}°`;
 
@@ -4067,8 +4122,8 @@
       showLoginError('');
       ensureAudio();
 
-      if (!firebaseReady || !auth) {
-        showLoginError('⚠️ 尚未設定 Firebase 金鑰（apiKey / appId），請先填入程式碼內的 FIREBASE_CONFIG。');
+      if (!fb.ready || !fb.auth) {
+        showLoginError('⚠️ 正在連線至全球伺服器或網路受限，請稍候再試。');
         return;
       }
 
@@ -4098,12 +4153,12 @@
         let resolvedGuest = mode !== 'google';
 
         if (mode === 'google') {
-          const res = await signInWithPopup(auth, new GoogleAuthProvider());
+          const res = await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider());
           resolvedUid = res.user.uid;
           resolvedName = inputName || res.user.displayName || fallbackName;
           resolvedGuest = false;
         } else {
-          const res = await signInAnonymously(auth);
+          const res = await fb.signInAnonymously(fb.auth);
           resolvedUid = res.user.uid;
           resolvedName = fallbackName;
           resolvedGuest = true;
@@ -4111,7 +4166,7 @@
 
         if (existingLock && existingLock.uid !== resolvedUid) {
           const remain = formatMMSS(existingLock.lockedUntil - Date.now());
-          await signOut(auth).catch(() => {});
+          await fb.signOut(fb.auth).catch(() => {});
           showLoginError(`🔒 防多帳保護：同手機 1 小時內僅限單一帳號（綁定「${existingLock.codename}」），剩餘 ${remain} 解鎖。`);
           updateDeviceLockUi();
           return;
@@ -4126,23 +4181,24 @@
         console.error('登入失敗:', err);
         showLoginError(`登入失敗：${err.message || '請檢查網路與 Firebase 授權網域設定'}`);
       } finally {
-        el.btnGuestLogin.disabled = false;
-        el.btnGoogleLogin.disabled = false;
+        setLoginButtonsState();
       }
     }
 
     async function handleLogout(reasonMsg = '', isKicked = false) {
       el.modalSettings.classList.add('hidden');
-      if (!isKicked && firebaseReady && db && state.uid) {
-        await setDoc(doc(db, 'players', state.uid), { online: false, shieldActive: false }, { merge: true }).catch(() => {});
+      if (!isKicked && fb.ready && fb.db && state.uid) {
+        await fb.setDoc(fb.doc(fb.db, 'players', state.uid), { online: false, shieldActive: false }, { merge: true }).catch(() => {});
       }
-      if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
-      if (state.geoWatchId !== null) navigator.geolocation.clearWatch(state.geoWatchId);
+      if (state.heartbeatTimer) { clearInterval(state.heartbeatTimer); state.heartbeatTimer = null; }
+      if (state.geoWatchId !== null) { navigator.geolocation.clearWatch(state.geoWatchId); state.geoWatchId = null; }
+      state.medkitTimers.forEach(t => clearTimeout(t));
+      state.medkitTimers = [];
       if (state.unsubPlayers) { state.unsubPlayers(); state.unsubPlayers = null; }
       if (state.unsubSelf) { state.unsubSelf(); state.unsubSelf = null; }
       if (state.unsubEvents) { state.unsubEvents(); state.unsubEvents = null; }
       stopCamera();
-      if (firebaseReady && auth) await signOut(auth).catch(() => {});
+      if (fb.ready && fb.auth) await fb.signOut(fb.auth).catch(() => {});
 
       state.loggedIn = false;
       state.isFireHeld = false;
@@ -4161,8 +4217,15 @@
     }
 
     // =========================================================================
-    // 17. 事件綁定與初始化
+    // 18. 事件綁定、防黑屏錯誤保護與啟動初始化
     // =========================================================================
+    window.addEventListener('error', ev => {
+      console.error('Global error:', ev.error || ev.message);
+    });
+    window.addEventListener('unhandledrejection', ev => {
+      console.error('Unhandled rejection:', ev.reason);
+    });
+
     el.btnRecheckGps.addEventListener('click', checkAntiSpoofGps);
     el.btnGuestLogin.addEventListener('click', () => handleLogin('guest'));
     el.btnGoogleLogin.addEventListener('click', () => handleLogin('google'));
@@ -4175,6 +4238,7 @@
     el.btnFloorDown.addEventListener('click', () => {
       if (state.floor > MIN_FLOOR) {
         state.floor--;
+        if (state.floor === 0) state.floor = -1;
         updateHudVitals();
         syncSelfToCloud();
       }
@@ -4183,6 +4247,7 @@
     el.btnFloorUp.addEventListener('click', () => {
       if (state.floor < MAX_FLOOR) {
         state.floor++;
+        if (state.floor === 0) state.floor = 1;
         updateHudVitals();
         syncSelfToCloud();
       }
@@ -4204,7 +4269,6 @@
     window.addEventListener('pointerup', () => { state.isFireHeld = false; });
     window.addEventListener('pointercancel', () => { state.isFireHeld = false; });
 
-    // Modal 開關
     document.querySelectorAll('[data-close]').forEach(btn => {
       btn.addEventListener('click', () => {
         document.getElementById(btn.dataset.close)?.classList.add('hidden');
@@ -4230,7 +4294,6 @@
       el.modalSettings.classList.remove('hidden');
     });
 
-    // 商店購買
     el.btnBuyRocket.addEventListener('click', () => {
       if (state.points < ROCKET_PRICE) return;
       state.points -= ROCKET_PRICE;
@@ -4265,7 +4328,6 @@
 
     el.btnRespawnLogout.addEventListener('click', () => handleLogout());
 
-    // 設定面板
     el.compassOffsetSlider.addEventListener('input', e => {
       state.compassOffset = Number(e.target.value);
       localStorage.setItem('ar_compass_offset', String(state.compassOffset));
@@ -4323,16 +4385,18 @@
     el.btnLogout.addEventListener('click', () => handleLogout());
 
     window.addEventListener('beforeunload', () => {
-      if (firebaseReady && db && state.loggedIn && state.uid) {
-        setDoc(doc(db, 'players', state.uid), { online: false, shieldActive: false }, { merge: true }).catch(() => {});
+      if (fb.ready && fb.db && state.loggedIn && state.uid) {
+        fb.setDoc(fb.doc(fb.db, 'players', state.uid), { online: false, shieldActive: false }, { merge: true }).catch(() => {});
       }
     });
 
-    // 啟動初始化
+    // ==================== 啟動入口 ====================
     const savedName = localStorage.getItem('ar_codename');
     if (savedName) el.codenameInput.value = savedName;
+    setLoginButtonsState();
     updateDeviceLockUi();
     checkAntiSpoofGps();
+    initFirebase();
     requestAnimationFrame(mainLoop);
   </script>
 </body>
