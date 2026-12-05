@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v6.1 3D · 全球實境戰術獵殺</title>
+  <title>GLOBAL AR HUNT v6.2 3D · 全球實境戰術獵殺</title>
   <meta name="theme-color" content="#040911" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1090,7 +1090,7 @@
       <div class="badge-row">
         <div class="server-badge">
           <span id="server-dot" class="server-dot"></span>
-          <span id="server-badge-text">GLOBAL SERVER v6.1 3D · ONLINE</span>
+          <span id="server-badge-text">GLOBAL SERVER v6.2 3D · ONLINE</span>
         </div>
       </div>
 
@@ -1105,7 +1105,7 @@
             <line x1="19" y1="12" x2="22" y2="12"></line>
           </svg>
         </div>
-        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.1 3D</h1>
+        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.2 3D</h1>
         <div class="game-subtitle">全球實境戰術獵殺</div>
         <div class="game-tags">3D 防抖羅盤 · 保護裝置 · 5大槍械 · 防多重登入</div>
       </div>
@@ -1453,15 +1453,15 @@
 
     // =========================================================================
     // 0. Firebase 全球連線設定（純被動自動連線，無單機模式）
-    //    請填入你的 Firebase ar-ggo 專案 apiKey 與 appId（填完後所有玩家開啟即自動連線）
+    //    已內建 ar-ggo 專案金鑰，所有玩家開啟網頁即自動連線
     // =========================================================================
     const FIREBASE_CONFIG = {
-      apiKey: "請貼上你的_ar-ggo_apiKey",
+      apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
       authDomain: "ar-ggo.firebaseapp.com",
       projectId: "ar-ggo",
       storageBucket: "ar-ggo.firebasestorage.app",
       messagingSenderId: "706225586807",
-      appId: "請貼上你的_ar-ggo_appId"
+      appId: "1:706225586807:web:af7f6e44acd6e60a8afc72"
     };
 
     function resolveFirebaseConfig() {
@@ -1825,7 +1825,7 @@
     // 更新連線徽章狀態（純線上模式：缺少金鑰時直接提示，不降級為單機模式）
     if (!firebaseReady) {
       el.serverDot.classList.add('local');
-      el.serverBadgeText.textContent = 'GLOBAL SERVER v6.1 3D · 等待金鑰';
+      el.serverBadgeText.textContent = 'GLOBAL SERVER v6.2 3D · 連線失敗';
       el.btnGuestLogin.disabled = true;
       el.btnGoogleLogin.disabled = true;
       el.loginError.textContent = '⚠️ 尚未在程式碼的 FIREBASE_CONFIG 填入 ar-ggo 的 apiKey 與 appId。請貼上金鑰後即可全自動被動連線（已移除單機模式）。';
