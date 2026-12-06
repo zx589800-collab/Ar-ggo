@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v6.4 3D · 全球實境戰術獵殺</title>
+  <title>GLOBAL AR HUNT v6.6 3D · 全球實境戰術獵殺</title>
   <meta name="theme-color" content="#040911" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1104,7 +1104,7 @@
       <div class="badge-row">
         <div class="server-badge">
           <span id="server-dot" class="server-dot connecting"></span>
-          <span id="server-badge-text">GLOBAL SERVER v6.4 3D · 連線中...</span>
+          <span id="server-badge-text">GLOBAL SERVER v6.6 3D · 連線中...</span>
         </div>
       </div>
 
@@ -1119,9 +1119,9 @@
             <line x1="19" y1="12" x2="22" y2="12"></line>
           </svg>
         </div>
-        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.4 3D</h1>
+        <h1 class="game-title">GLOBAL AR HUNT<br/>v6.6 3D</h1>
         <div class="game-subtitle">全球實境戰術獵殺</div>
-        <div class="game-tags">3D 防抖羅盤 · 保護裝置 · 5大槍械 · 防多重登入</div>
+        <div class="game-tags">3D 防抖羅盤 · 彈道散佈 · 保護裝置 · 5大槍械</div>
       </div>
 
       <!-- 反假造定位檢測 -->
@@ -1168,7 +1168,7 @@
         </li>
         <li>
           <span class="rule-dot" style="background:#22d3ee;"></span>
-          <span><strong>5 大槍械與距離衰減</strong>：手槍／衝鋒槍 (1~30)、步槍／輕機槍 (25~70)、狙擊槍 (65~100，最遠 <strong>800m</strong>＋8x 倍鏡)，越近傷害越高。</span>
+          <span><strong>5 大槍械、距離衰減與子彈散佈</strong>：手槍／衝鋒槍 (1~30)、步槍／輕機槍 (25~70)、狙擊槍 (65~100，最遠 <strong>800m</strong>＋8x 倍鏡)；各槍散佈面積不同，開火後準心會變大，點射或開鏡更精準。</span>
         </li>
         <li>
           <span class="rule-dot" style="background:#38bdf8;"></span>
@@ -1447,7 +1447,7 @@
     // 0. Firebase 全球連線設定（純被動自動連線，無單機模式）
     //    採用非同步安全載入，避免外部 SDK 網路延遲阻斷反假造定位偵測
     // =========================================================================
-    const APP_VERSION = 'v6.4 3D';
+    const APP_VERSION = 'v6.6 3D';
     const FIREBASE_CONFIG = {
       apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
       authDomain: "ar-ggo.firebaseapp.com",
@@ -1497,40 +1497,39 @@
     // =========================================================================
     // 1. 遊戲常數與 5 大槍械定義
     // =========================================================================
-    const RESPAWN_DURATION_MS = 5 * 60 * 1000;   // 陣亡重生：5 分鐘
-    const SHIELD_LOCK_MS = 5 * 60 * 1000;        // 擊殺後鎖定保護裝置：5 分鐘
-    const DEVICE_LOCK_MS = 60 * 60 * 1000;       // 單機防多帳鎖定：1 小時
+    const FLOOR_HEIGHT_M = 3.2;                  // 每層樓高度差（公尺）
+    const MIN_FLOOR = -2;                        // 最低樓層：B2
+    const MAX_FLOOR = 10;                        // 最高樓層：10F
+    const BASE_HFOV = 62;                        // 基礎水平視角（度）
+    const BASE_VFOV = 80;                        // 基礎垂直視角（度）
+    const RADAR_RANGES = [100, 300, 800];        // 雷達可切換偵測半徑（公尺）
+
+    const RESPAWN_DURATION_MS = 5 * 60 * 1000;   // 陣亡復活冷卻：5 分鐘
+    const SHIELD_LOCK_MS = 5 * 60 * 1000;        // 擊殺後保護裝置鎖定：5 分鐘
     const DEVICE_LOCK_KEY = 'ar_device_account_lock_v1';
-    const GADGET_REFILL_MS = 2 * 60 * 1000;      // 煙霧/閃光全部用完後 2 分鐘重新生成
-    const GADGET_MAX_COUNT = 2;
-
-    const FLOOR_HEIGHT_M = 3.2;                  // 每層樓高度差 3.2m
-    const MIN_FLOOR = -2;                        // B2
-    const MAX_FLOOR = 10;                        // 10F
-    const BASE_HFOV = 62;                        // 基礎水平視野 (度)
-    const BASE_VFOV = 48;                        // 基礎垂直視野 (度)
-    const ONLINE_TTL_MS = 45 * 1000;             // 45 秒內有心跳視為在線
-    const HEARTBEAT_MS = 4000;                   // 每 4 秒同步一次
-
-    const MAX_THROW_M = 25;                      // 煙霧/閃光最遠投擲距離
-    const SMOKE_RADIUS_M = 12;                   // 12m 內全螢幕霧化
-    const SMOKE_DURATION_MS = 18000;             // 煙霧持續 18 秒
-    const FLASH_MAX_RANGE_M = 45;                // 閃光彈有效半徑 45m
-
-    const MEDKIT_MAX_COUNT = 4;                  // 場上自動補給包上限
-    const MEDKIT_PICKUP_M = 5;                   // 靠近 5m 內出現專屬拾取鈕
-    const MEDKIT_HEAL_HP = 40;
-    const MEDKIT_RESPAWN_MS = 18000;
+    const DEVICE_LOCK_MS = 60 * 60 * 1000;       // 單機防多帳綁定：1 小時
+    const ONLINE_TTL_MS = 45 * 1000;             // 在線判定逾時：45 秒
+    const HEARTBEAT_MS = 4000;                   // 雲端狀態同步間隔：4 秒
 
     const KILL_REWARD_POINTS = 1;                // 每擊殺 1 名敵方玩家獲得 +1 點
-    const ROCKET_PRICE = 10;                     // 火箭彈 10 點/發
-    const REVIVE_PRICE = 50;                     // 立即復活卷 50 點/張
-    const ROCKET_MAX_RANGE_M = 300;              // 火箭彈最遠 300m
-    const ROCKET_BLAST_RADIUS_M = 18;            // 火箭彈爆炸半徑 18m
-    const ROCKET_MIN_DMG = 30;
-    const ROCKET_MAX_DMG = 95;
+    const ROCKET_PRICE = 10;                     // 戰術火箭彈售價：10 點 / 發
+    const REVIVE_PRICE = 50;                     // 立即復活卷售價：50 點 / 張
+    const ROCKET_MAX_RANGE_M = 300;              // 火箭彈最大射程：300m
+    const ROCKET_BLAST_RADIUS_M = 18;            // 火箭彈爆炸半徑：18m
+    const ROCKET_MIN_DMG = 30;                   // 火箭彈邊緣傷害：30
+    const ROCKET_MAX_DMG = 95;                   // 火箭彈中心傷害：95
 
-    const RADAR_RANGES = [150, 300, 800];
+    const GADGET_MAX_COUNT = 2;                  // 煙霧／閃光上限：各 2 顆
+    const GADGET_REFILL_MS = 2 * 60 * 1000;      // 全部用完後 2 分鐘重新生成
+    const MAX_THROW_M = 25;                      // 煙霧／閃光最遠投擲距離：25m
+    const SMOKE_RADIUS_M = 12;                   // 濃煙全螢幕霧化半徑：12m
+    const SMOKE_DURATION_MS = 18 * 1000;         // 煙霧持續時間：18 秒
+    const FLASH_MAX_RANGE_M = 45;                // 閃光彈有效致盲距離：45m
+
+    const MEDKIT_MAX_COUNT = 4;                  // 自動補給包上限：4 個
+    const MEDKIT_PICKUP_M = 5;                   // 補給包專屬拾取按鈕距離：5m
+    const MEDKIT_HEAL_HP = 40;                   // 補給包回復血量：+40 HP
+    const MEDKIT_RESPAWN_MS = 18 * 1000;         // 拾取後自動補生時間：18 秒
 
     const WEAPONS = [
       {
@@ -1545,6 +1544,12 @@
         maxDmg: 30,
         maxRange: 80,
         zooms: [1, 1.3],
+        baseSpreadDeg: 1.6,
+        spreadPerShot: 1.9,
+        maxSpreadDeg: 6.2,
+        spreadDecayPerSec: 7.5,
+        adsSpreadMult: 0.58,
+        spreadLabel: '小（穩定點射）',
         color: '#38bdf8'
       },
       {
@@ -1559,6 +1564,12 @@
         maxDmg: 30,
         maxRange: 100,
         zooms: [1, 1.4],
+        baseSpreadDeg: 2.8,
+        spreadPerShot: 1.2,
+        maxSpreadDeg: 11.5,
+        spreadDecayPerSec: 9.0,
+        adsSpreadMult: 0.58,
+        spreadLabel: '中大（近戰掃射）',
         color: '#22d3ee'
       },
       {
@@ -1573,6 +1584,12 @@
         maxDmg: 70,
         maxRange: 200,
         zooms: [1, 2],
+        baseSpreadDeg: 1.5,
+        spreadPerShot: 1.15,
+        maxSpreadDeg: 8.2,
+        spreadDecayPerSec: 8.2,
+        adsSpreadMult: 0.38,
+        spreadLabel: '中（均衡控槍）',
         color: '#34d399'
       },
       {
@@ -1587,6 +1604,12 @@
         maxDmg: 70,
         maxRange: 220,
         zooms: [1, 1.8],
+        baseSpreadDeg: 3.6,
+        spreadPerShot: 1.4,
+        maxSpreadDeg: 14.5,
+        spreadDecayPerSec: 6.2,
+        adsSpreadMult: 0.45,
+        spreadLabel: '大（火力壓制）',
         color: '#facc15'
       },
       {
@@ -1601,6 +1624,12 @@
         maxDmg: 100,
         maxRange: 800,
         zooms: [1, 4, 8],
+        baseSpreadDeg: 5.2,
+        spreadPerShot: 5.5,
+        maxSpreadDeg: 13.5,
+        spreadDecayPerSec: 5.8,
+        adsSpreadMult: 0.07,
+        spreadLabel: '腰射大 / 開鏡極小',
         color: '#f87171'
       }
     ];
@@ -1662,6 +1691,8 @@
       isFireHeld: false,
       lastFireMs: 0,
       recoilOffset: 0,
+      spreadBloomDeg: 0,
+      lastFrameMs: 0,
       hitMarkerUntil: 0,
 
       // 投擲物（全部用完後 2 分鐘重新生成）
@@ -1679,6 +1710,7 @@
       projectiles: [],
       explosions: [],
       flashBursts: [],
+      shotImpacts: [],
       floatTexts: [],
       processedEvents: new Set(),
 
@@ -1913,6 +1945,45 @@
       if (distM > weapon.maxRange) return 0;
       const ratio = clamp(distM / weapon.maxRange, 0, 1);
       return Math.round(weapon.maxDmg - ratio * (weapon.maxDmg - weapon.minDmg));
+    }
+
+    // 目標 AR 戰術框尺寸（繪製與彈道散佈命中判定共用，確保所見即所得）
+    function getTargetBoxMetrics(horizDist) {
+      const scale = calcPerspectiveScale(horizDist);
+      return {
+        boxW: clamp(46 * scale, 18, 128),
+        boxH: clamp(68 * scale, 24, 170)
+      };
+    }
+
+    // 計算當前槍械含開火擴張 (bloom) 與開鏡縮圈後的有效散佈半角（度）
+    function getEffectiveSpreadDeg(weapon = getCurrentWeapon()) {
+      const zoom = getCurrentZoom();
+      const base = weapon.baseSpreadDeg;
+      const bloom = clamp(state.spreadBloomDeg, 0, Math.max(0, weapon.maxSpreadDeg - base));
+      if (zoom <= 1) return base + bloom;
+      const mult = (weapon.id === 'sniper' && zoom >= 8)
+        ? weapon.adsSpreadMult * 0.45
+        : weapon.adsSpreadMult;
+      const bloomMult = weapon.id === 'sniper' ? Math.min(1, mult * 2.4) : mult;
+      return base * mult + bloom * bloomMult;
+    }
+
+    // 將散佈半角換算為螢幕圓形半徑（px），對齊水平 FOV 並保持直向畫面正圓
+    function spreadDegToPx(spreadDeg, canvasW) {
+      const halfH = (BASE_HFOV / getCurrentZoom()) / 2;
+      const rawPx = (spreadDeg / halfH) * (canvasW * 0.5);
+      return clamp(rawPx, 5, Math.min(canvasW * 0.42, 155));
+    }
+
+    // 在準心散佈圓內隨機抽取實際彈著點（略微向中心集中，符合真實彈道分佈）
+    function sampleBulletImpactPx(cx, cy, spreadPx) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = spreadPx * Math.pow(Math.random(), 0.58);
+      return {
+        sx: cx + Math.cos(ang) * r,
+        sy: cy + Math.sin(ang) * r
+      };
     }
 
     // =========================================================================
@@ -2829,6 +2900,9 @@
       state.smokeRefillAt = 0;
       state.flashRefillAt = 0;
       state.reloading = false;
+      state.spreadBloomDeg = 0;
+      state.recoilOffset = 0;
+      state.shotImpacts = [];
       WEAPONS.forEach(w => { state.ammo[w.id] = w.magSize; });
       localStorage.removeItem('ar_respawn_until');
       localStorage.removeItem('ar_death_spoof');
@@ -2892,6 +2966,8 @@
       state.zoomIdx = 0;
       state.reloading = false;
       state.isFireHeld = false;
+      state.spreadBloomDeg = 0;
+      state.recoilOffset = 0;
       sfx.reload();
       updateZoomVisual();
       renderWeaponStrip();
@@ -3044,28 +3120,103 @@
 
       state.lastFireMs = now;
       state.ammo[w.id] -= 1;
-      state.recoilOffset = Math.min(22, state.recoilOffset + (w.id === 'sniper' ? 16 : 6));
+
+      // 依「開火當下」的準心位置與散佈半徑計算本發子彈實際落點（第一發精準、連發擴散）
+      const cw = el.arCanvas.clientWidth || window.innerWidth;
+      const ch = el.arCanvas.clientHeight || window.innerHeight;
+      const shotCx = cw * 0.5;
+      const shotCy = ch * 0.5 - state.recoilOffset;
+      const curSpreadDeg = getEffectiveSpreadDeg(w);
+      const curSpreadPx = spreadDegToPx(curSpreadDeg, cw);
+      const impact = sampleBulletImpactPx(shotCx, shotCy, curSpreadPx);
+
+      // 套用後座力上跳與子彈散佈擴張（各槍械擴張幅度與上限不同）
+      state.recoilOffset = Math.min(20, state.recoilOffset + (w.id === 'sniper' ? 14 : (w.id === 'lmg' ? 5.5 : 4.2)));
+      state.spreadBloomDeg = Math.min(
+        Math.max(0, w.maxSpreadDeg - w.baseSpreadDeg),
+        state.spreadBloomDeg + w.spreadPerShot
+      );
+
       sfx.shoot(w.id);
       if (navigator.vibrate) navigator.vibrate(w.id === 'sniper' ? 45 : 18);
 
-      // 準心只鎖定敵人與標靶（絕不鎖定補給包）
-      const lock = state.lockedTarget;
-      if (lock && lock.entity && !lock.entity.isDead) {
-        const t = lock.entity;
-        if (t.shieldActive) {
-          sfx.shieldBlock();
-          spawnFloatText('SHIELD', lock.sx, lock.sy - 20, '#67e8f9');
-        } else {
-          const dmg = calcWeaponDamage(w, lock.horizDist);
-          if (dmg > 0) {
-            state.hitMarkerUntil = now + 150;
-            sfx.hit();
-            applyHitToTarget(t, dmg, w.name, lock.sx, lock.sy - 18);
-          } else {
-            showToast(`⚠️ 超出${w.name}射程 (${w.maxRange}m)，請切換狙擊槍！`, 'warn', 1500);
+      // 檢測實際彈著點是否命中任何未死亡、未被煙霧遮蔽的敵人或測試標靶（絕不鎖定補給包）
+      const myHeight = floorToMeters(state.floor);
+      const insideSmoke = state.smokes.some(
+        s => s.expiresAt > now && haversineMeters(state.lat, state.lng, s.lat, s.lng) <= SMOKE_RADIUS_M
+      );
+      let struck = null;
+      let struckDist = Infinity;
+
+      if (!insideSmoke) {
+        for (const t of [...state.enemies.values(), ...state.bots]) {
+          if (t.isDead) continue;
+          const relH = floorToMeters(t.floor) - myHeight;
+          const p = project3D(t.lat, t.lng, relH, cw, ch);
+          if (!p.inView || p.horizDist > 850) continue;
+          if (isTargetOccludedBySmoke(t.lat, t.lng, p.horizDist, p.brg)) continue;
+
+          const { boxW, boxH } = getTargetBoxMetrics(p.horizDist);
+          const hitHalfW = Math.max(12, boxW * 0.58);
+          const hitHalfH = Math.max(15, boxH * 0.58);
+          if (
+            Math.abs(impact.sx - p.sx) <= hitHalfW &&
+            Math.abs(impact.sy - p.sy) <= hitHalfH &&
+            p.horizDist < struckDist
+          ) {
+            struckDist = p.horizDist;
+            struck = { entity: t, ...p };
           }
         }
       }
+
+      let impactColor = '#fef08a';
+      let isHit = false;
+
+      if (struck && struck.entity) {
+        const t = struck.entity;
+        if (t.shieldActive) {
+          impactColor = '#67e8f9';
+          sfx.shieldBlock();
+          spawnFloatText('SHIELD', impact.sx, impact.sy - 16, '#67e8f9');
+        } else {
+          const dmg = calcWeaponDamage(w, struck.horizDist);
+          if (dmg > 0) {
+            isHit = true;
+            impactColor = '#ef4444';
+            state.hitMarkerUntil = now + 150;
+            sfx.hit();
+            applyHitToTarget(t, dmg, w.name, impact.sx, impact.sy - 16);
+          } else {
+            impactColor = '#f59e0b';
+            showToast(`⚠️ 超出${w.name}射程 (${w.maxRange}m)，請切換狙擊槍！`, 'warn', 1500);
+          }
+        }
+      } else if (
+        state.lockedTarget &&
+        state.lockedTarget.entity &&
+        !state.lockedTarget.entity.isDead &&
+        !state.lockedTarget.entity.shieldActive
+      ) {
+        const lockDmg = calcWeaponDamage(w, state.lockedTarget.horizDist);
+        if (lockDmg <= 0) {
+          showToast(`⚠️ 超出${w.name}射程 (${w.maxRange}m)，請切換狙擊槍！`, 'warn', 1500);
+        } else {
+          // 準心雖有鎖定但因彈道散佈偏離目標框
+          spawnFloatText('MISS', impact.sx, impact.sy - 10, '#fde68a', 520);
+        }
+      }
+
+      // 記錄彈道曳光與落點火花特效
+      state.shotImpacts.push({
+        sx: impact.sx,
+        sy: impact.sy,
+        hit: isHit,
+        color: impactColor,
+        startMs: now,
+        durMs: 240
+      });
+      if (state.shotImpacts.length > 24) state.shotImpacts.shift();
 
       updateWeaponUi();
       renderWeaponStrip();
@@ -3644,9 +3795,7 @@
           bestLock = { entity: t, ...p };
         }
 
-        const scale = calcPerspectiveScale(p.horizDist);
-        const boxW = clamp(46 * scale, 18, 128);
-        const boxH = clamp(68 * scale, 24, 170);
+        const { boxW, boxH } = getTargetBoxMetrics(p.horizDist);
         const dmg = calcWeaponDamage(weapon, p.horizDist);
         const inRange = dmg > 0;
 
@@ -3819,16 +3968,71 @@
         arCtx.globalAlpha = 1;
       });
 
-      // 10) 中央軍用準心
+      // 9.5) 子彈散佈曳光與落點火花（直覺顯示每發彈著點）
+      state.shotImpacts = state.shotImpacts.filter(si => now - si.startMs < si.durMs);
+      state.shotImpacts.forEach(si => {
+        const t = (now - si.startMs) / si.durMs;
+        const alpha = 1 - t;
+        if (t < 0.42) {
+          const tracerA = (1 - t / 0.42) * 0.45;
+          arCtx.save();
+          arCtx.strokeStyle = si.color;
+          arCtx.globalAlpha = tracerA;
+          arCtx.lineWidth = si.hit ? 2.1 : 1.3;
+          arCtx.beginPath();
+          arCtx.moveTo(w * 0.5, h * 0.84);
+          arCtx.lineTo(si.sx, si.sy);
+          arCtx.stroke();
+          arCtx.restore();
+        }
+        arCtx.save();
+        arCtx.globalAlpha = alpha;
+        arCtx.fillStyle = si.color;
+        arCtx.beginPath();
+        arCtx.arc(si.sx, si.sy, si.hit ? 3.8 : 2.6, 0, Math.PI * 2);
+        arCtx.fill();
+        arCtx.strokeStyle = si.color;
+        arCtx.lineWidth = si.hit ? 1.8 : 1.2;
+        arCtx.beginPath();
+        arCtx.arc(si.sx, si.sy, 3 + t * (si.hit ? 14 : 9), 0, Math.PI * 2);
+        arCtx.stroke();
+        arCtx.restore();
+      });
+
+      // 10) 中央動態散佈準心（依各槍械散佈面積與開火擴張即時縮放）
       state.recoilOffset *= 0.8;
       const cx = w * 0.5;
       const cy = h * 0.5 - state.recoilOffset;
-      const gap = 9 + state.recoilOffset * 0.55;
-      const len = 14;
+      const curSpreadDeg = getEffectiveSpreadDeg(weapon);
+      const spreadPx = spreadDegToPx(curSpreadDeg, w);
+      const maxBloomSpan = Math.max(0.1, weapon.maxSpreadDeg - weapon.baseSpreadDeg);
+      const bloomRatio = clamp(state.spreadBloomDeg / maxBloomSpan, 0, 1);
+
+      const gap = spreadPx;
+      const len = weapon.id === 'sniper' && zoom > 1 ? 10 : 13;
       const crossColor = state.shieldActive
         ? '#22d3ee'
         : (bestLock ? (bestLock.entity.shieldActive ? '#22d3ee' : (calcWeaponDamage(weapon, bestLock.horizDist) > 0 ? '#ef4444' : '#f59e0b')) : '#34d399');
 
+      // 散佈面積半透明填充與虛線圓圈
+      arCtx.save();
+      arCtx.fillStyle = crossColor;
+      arCtx.globalAlpha = state.shieldActive ? 0.03 : (0.035 + bloomRatio * 0.085);
+      arCtx.beginPath();
+      arCtx.arc(cx, cy, spreadPx, 0, Math.PI * 2);
+      arCtx.fill();
+
+      arCtx.strokeStyle = crossColor;
+      arCtx.globalAlpha = 0.42 + bloomRatio * 0.35;
+      arCtx.lineWidth = 1.2 + bloomRatio * 0.7;
+      arCtx.setLineDash([5, 5]);
+      arCtx.beginPath();
+      arCtx.arc(cx, cy, spreadPx, 0, Math.PI * 2);
+      arCtx.stroke();
+      arCtx.setLineDash([]);
+      arCtx.restore();
+
+      // 四向準心刻度線（開火時向外擴張、停火時平滑收攏）
       arCtx.strokeStyle = crossColor;
       arCtx.lineWidth = 2.2;
       arCtx.beginPath();
@@ -3838,10 +4042,14 @@
       arCtx.moveTo(cx, cy + gap); arCtx.lineTo(cx, cy + gap + len);
       arCtx.stroke();
 
+      // 中心瞄準點（散佈擴大時略微變淡，提示目前精度下降）
+      arCtx.save();
+      arCtx.globalAlpha = 1 - bloomRatio * 0.45;
       arCtx.fillStyle = crossColor;
       arCtx.beginPath();
-      arCtx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+      arCtx.arc(cx, cy, Math.max(1.6, 2.5 - bloomRatio * 0.7), 0, Math.PI * 2);
       arCtx.fill();
+      arCtx.restore();
 
       if (now < state.hitMarkerUntil) {
         arCtx.strokeStyle = '#ef4444';
@@ -3854,21 +4062,28 @@
         arCtx.stroke();
       }
 
+      const labelY = Math.min(cy + gap + len + 18, h - 224);
+      arCtx.textAlign = 'center';
       if (bestLock) {
         const dmg = calcWeaponDamage(weapon, bestLock.horizDist);
         arCtx.font = '900 11px Orbitron, "Noto Sans TC", sans-serif';
-        arCtx.textAlign = 'center';
         if (bestLock.entity.shieldActive) {
           arCtx.fillStyle = '#67e8f9';
-          arCtx.fillText(`SHIELDED · ${Math.round(bestLock.horizDist)}m [保護中]`, cx, cy + gap + len + 18);
+          arCtx.fillText(`SHIELDED · ${Math.round(bestLock.horizDist)}m [保護中]`, cx, labelY);
         } else {
           arCtx.fillStyle = dmg > 0 ? '#fca5a5' : '#fde68a';
           arCtx.fillText(
-            dmg > 0 ? `LOCK · ${Math.round(bestLock.horizDist)}m (-${dmg})` : `OUT OF RANGE (${Math.round(bestLock.horizDist)}m)`,
+            dmg > 0
+              ? `LOCK · ${Math.round(bestLock.horizDist)}m (-${dmg}) · ±${curSpreadDeg.toFixed(1)}°`
+              : `OUT OF RANGE (${Math.round(bestLock.horizDist)}m)`,
             cx,
-            cy + gap + len + 18
+            labelY
           );
         }
+      } else {
+        arCtx.font = '700 9.5px Orbitron, "Noto Sans TC", sans-serif';
+        arCtx.fillStyle = 'rgba(203, 213, 225, 0.72)';
+        arCtx.fillText(`散佈 ±${curSpreadDeg.toFixed(1)}°`, cx, labelY);
       }
 
       // 11) 閃光致盲（全白保持期 + 緩慢恢復曲線）
@@ -3939,6 +4154,12 @@
           <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
             傷害：<strong style="color:#fff;">${wp.maxDmg} → ${wp.minDmg}</strong> ｜ 射程：<strong style="color:#fff;">${wp.maxRange}m</strong> ｜ 換彈：<strong style="color:#fff;">${(wp.reloadMs/1000).toFixed(1)}s</strong>
           </div>
+          <div style="font-size:10.5px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span>散佈：<strong style="color:${wp.color};">${wp.spreadLabel}</strong>（±${wp.baseSpreadDeg}° → ±${wp.maxSpreadDeg}°）</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex-shrink:0;" title="最大散佈示意">
+              <span style="display:block;width:${Math.round(clamp(wp.maxSpreadDeg * 1.65, 9, 24))}px;height:${Math.round(clamp(wp.maxSpreadDeg * 1.65, 9, 24))}px;border-radius:50%;border:1.5px dashed ${wp.color};background:rgba(255,255,255,0.04);"></span>
+            </span>
+          </div>
         </div>
       `).join('');
 
@@ -3998,6 +4219,9 @@
     let lastLockTick = 0;
     function mainLoop() {
       const now = Date.now();
+      const dtSec = state.lastFrameMs ? clamp((now - state.lastFrameMs) / 1000, 0, 0.1) : 0.016;
+      state.lastFrameMs = now;
+
       if (!state.loggedIn) {
         if (now - lastLockTick >= 500) {
           lastLockTick = now;
@@ -4037,6 +4261,13 @@
 
       if (state.isFireHeld && getCurrentWeapon().auto) {
         attemptFireShot(now);
+      }
+
+      // 停火後準心散佈平滑收縮回復（依各槍械 spreadDecayPerSec 速率）
+      if (state.spreadBloomDeg > 0) {
+        const curW = getCurrentWeapon();
+        const decayScale = (now - state.lastFireMs) < 90 ? 0.2 : 1.0;
+        state.spreadBloomDeg = Math.max(0, state.spreadBloomDeg - curW.spreadDecayPerSec * decayScale * dtSec);
       }
 
       // 陀螺儀角度低通平滑濾波 + 微小抖動死區（消除羅盤雜訊與上下晃動偏移）
@@ -4203,6 +4434,9 @@
       state.loggedIn = false;
       state.isFireHeld = false;
       state.shieldActive = false;
+      state.spreadBloomDeg = 0;
+      state.recoilOffset = 0;
+      state.shotImpacts = [];
       state.sessionId = '';
       state.enemies.clear();
       el.shieldOverlay.classList.add('hidden');
