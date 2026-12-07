@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v8.4 3D</title>
+  <title>GLOBAL AR HUNT v8.5 3D</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=8.4" />
+  <link rel="stylesheet" href="style.css?v=8.5" />
 </head>
 <body>
   <main id="login-screen" class="screen active">
     <div class="login-card">
       <div id="server-pill" class="server-pill">
         <span class="dot"></span>
-        <span id="server-pill-text">GLOBAL SERVER v8.4 3D · CONNECTING</span>
+        <span id="server-pill-text">GLOBAL SERVER v8.5 3D · CONNECTING</span>
       </div>
 
       <div class="logo-badge" aria-hidden="true">◎</div>
-      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.4 3D</span></h1>
+      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.5 3D</span></h1>
       <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">全球組隊 · 防作弊保護 · 雙幣商店 · 暗黑地圖</p>
+      <p class="brand-meta">地區副本 · 全球組隊 · 防作弊保護 · 雙幣商店</p>
 
       <div id="mock-box" class="mock-box checking">
         <div class="mock-info">
@@ -50,10 +50,10 @@
       <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
 
       <ul class="rule-list">
-        <li><b>組隊規則：</b>全球同圖獵殺，最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃色）。</li>
-        <li><b>獎勵分配：</b>擊殺實體玩家<b>積分歸擊殺者</b>，遊戲幣依<b>當前隊伍人數平分（四捨五入）</b>。</li>
-        <li><b>新用戶與防作弊：</b>首次上線送 <b>500 遊戲幣</b>；時速 <b>≥ 60 km/h</b> 行車鎖槍（不計違規），異常瞬移滿 3 次踢出。</li>
-        <li><b>防爆盾與補給：</b>300 護盾（破甲 <b>2 分鐘</b>重置，1～299 可插抗彈板）；點 <b>🎒 補給</b> 使用針劑（同時限 1 種，30s 生效 / 15s 冷卻）。</li>
+        <li><b>地區副本：</b>自動標示附近<b>公園／園區／聚會所</b>，場地冷卻 <b>2 小時</b>（🔑 鑰匙可跳過）；限 1 隊挑戰，副本內<b>禁止 PvP</b>。</li>
+        <li><b>組隊與配色：</b>全球同圖最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠／副本怪黑</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃）。</li>
+        <li><b>獎勵分配：</b>擊殺真人<b>+3 積分歸擊殺者</b>，30 遊戲幣依<b>在線隊員人數平分（四捨五入）</b>。</li>
+        <li><b>安全與補給：</b>時速 <b>≥ 60 km/h</b> 行車鎖槍；抗彈板與恢復針劑冷卻 <b>8 秒</b>，腎上腺素同時限 1 種（30s 生效 / 15s 冷卻）。</li>
       </ul>
     </div>
   </main>
@@ -75,6 +75,14 @@
 
     <div id="shield-banner" class="shield-banner hidden">🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭</div>
     <div id="ac-banner" class="ac-banner hidden"></div>
+
+    <!-- 副本戰鬥狀態橫幅 & Boss 大招警示 -->
+    <div id="dungeon-banner" class="dungeon-banner hidden">
+      <span id="dg-banner-text">📡 訊號塔防衛 · 第 1/3 波 · 剩 3 隻（PvP 保護）</span>
+      <button id="btn-dungeon-exit" type="button" class="dg-exit-btn">撤退</button>
+    </div>
+    <div id="boss-warn-banner" class="boss-warn-banner hidden">⚠️ Boss 蓄力大招！長壓舉盾減傷 80% 或丟閃光彈斷招！</div>
+
     <div id="toast-box" class="toast-box"></div>
 
     <section id="map-overlay" class="map-overlay hidden" aria-label="戰術大地圖">
@@ -88,7 +96,7 @@
       <button id="map-alert-banner" type="button" class="map-alert-banner hidden">⚠️ 遭受攻擊！點此立即返回戰場</button>
       <div id="tac-map" class="tac-map"></div>
       <div class="map-bottombar">
-        <div id="map-dist-info" class="map-dist-info">點擊地圖可量距（拿火箭時自動帶入射距）</div>
+        <div id="map-dist-info" class="map-dist-info">點擊地圖可量距 · 點擊紫色圖釘可開啟副本</div>
         <div class="map-ctrl-row">
           <button id="btn-map-follow" type="button" class="map-ctrl-btn active">🔒 跟隨：開</button>
           <button id="btn-map-center" type="button" class="map-ctrl-btn">🎯 置中</button>
@@ -99,6 +107,8 @@
           <span><i class="lg-dot ally"></i>隊友</span>
           <span><i class="lg-dot enemy"></i>敵人</span>
           <span><i class="lg-dot shield"></i>護盾</span>
+          <span><i class="lg-dot dg-site"></i>副本</span>
+          <span><i class="lg-dot dg-mob"></i>副怪</span>
           <span><i class="lg-dot med"></i>醫療包</span>
           <span><i class="lg-dot rocket"></i>火箭圈</span>
         </div>
@@ -173,6 +183,8 @@
     </header>
 
     <footer class="hud-bottom">
+      <button id="btn-near-dungeon" type="button" class="dungeon-near-btn hidden">🌲 進入副本據點</button>
+      <button id="btn-open-airdrop" type="button" class="airdrop-loot-btn hidden">📦 開啟空投寶箱</button>
       <button id="btn-pickup-med" type="button" class="pickup-btn hidden">＋ 拾取醫療包 (+40 HP · +10幣)</button>
 
       <div class="supply-dock">
@@ -222,6 +234,52 @@
   </section>
 
   <div id="modal-backdrop" class="modal-backdrop hidden">
+    <!-- 地區副本選擇彈窗 -->
+    <div id="modal-dungeon" class="modal hidden">
+      <div class="modal-head">
+        <h3 id="dg-modal-title">🌲 地區副本</h3>
+        <button type="button" class="modal-close" data-close="1">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="dg-site-card">
+          <div class="dg-site-name" id="dg-site-name">公園據點</div>
+          <div class="dg-site-meta" id="dg-site-meta">公園 · 距離 --m</div>
+          <div class="dg-site-status" id="dg-site-status">狀態：可挑戰</div>
+        </div>
+
+        <div id="dg-mode-block" class="dg-opt-block">
+          <div class="dg-opt-label">選擇副本模式</div>
+          <div class="dg-seg-grid">
+            <button id="btn-dg-mode-tower" type="button" class="dg-seg-btn active">📡 訊號塔防衛<small>3 波生存</small></button>
+            <button id="btn-dg-mode-boss" type="button" class="dg-seg-btn">💀 據點攻堅<small>Boss 討伐</small></button>
+          </div>
+        </div>
+
+        <div id="dg-diff-block" class="dg-opt-block">
+          <div class="dg-opt-label">選擇難度（困難獎勵 ×1.5）</div>
+          <div class="dg-seg-grid">
+            <button id="btn-dg-diff-normal" type="button" class="dg-seg-btn active">⚔️ 普通難度</button>
+            <button id="btn-dg-diff-hard" type="button" class="dg-seg-btn hard">🔥 困難難度 ×1.5</button>
+          </div>
+        </div>
+
+        <div id="dg-reward-box" class="dg-reward-box"></div>
+
+        <div id="dg-key-row" class="dg-key-row hidden">
+          <span>🔑 持有副本鑰匙：<b id="dg-key-count">0</b> 把</span>
+          <span class="muted">可跳過 2 小時冷卻</span>
+        </div>
+
+        <button id="btn-dg-start" type="button" class="btn-primary">開始挑戰副本</button>
+        <button id="btn-dg-start-key" type="button" class="btn-gold hidden">🔑 消耗 1 把鑰匙立即開打</button>
+
+        <div class="party-rule-foot">
+          <div>• 同一場地限 <b>1 隊</b> 挑戰；通關後場地冷卻 <b>2 小時</b>（失敗不冷卻）</div>
+          <div>• 副本內啟用 <b>PvP 保護</b>（雙向免疫真人傷害）；怪物陣亡不觸發 5 分鐘重生</div>
+        </div>
+      </div>
+    </div>
+
     <!-- 唯讀隊伍清單彈窗 -->
     <div id="modal-party" class="modal hidden">
       <div class="modal-head">
@@ -240,7 +298,7 @@
         <div id="party-member-list" class="party-member-list"></div>
         <div class="party-rule-foot">
           <div>• 隊友槍枝與火箭傷害<b>免傷</b>，閃光彈仍會致盲</div>
-          <div>• 擊殺積分歸擊殺者，遊戲幣依在線隊員人數<b>平分（四捨五入）</b></div>
+          <div>• 擊殺真人 <b>+3 積分歸擊殺者</b>，遊戲幣依在線隊員人數<b>平分（四捨五入）</b></div>
         </div>
       </div>
     </div>
@@ -282,7 +340,7 @@
         </div>
 
         <div id="shop-panel-pts" class="shop-panel hidden">
-          <div class="shop-balance">目前積分：🏆 <b id="shop-pts">0</b> 點（擊殺真人 +1 分 / 30 幣平分）</div>
+          <div class="shop-balance">目前積分：🏆 <b id="shop-pts">0</b> 點（擊殺真人 +3 分 / 30 幣平分）</div>
           <div class="shop-item">
             <div class="shop-item-info">
               <b>🚀 火箭彈</b>（持有：<span id="shop-rockets">0</span>）
@@ -311,7 +369,7 @@
 
     <div id="modal-settings" class="modal hidden">
       <div class="modal-head">
-        <h3>⚙️ 系統與防作弊狀態</h3>
+        <h3>⚙️ 系統與副本測試工具</h3>
         <button type="button" class="modal-close" data-close="1">✕</button>
       </div>
       <div class="modal-body">
@@ -319,6 +377,16 @@
           <span>🎯 單人測試標靶（含舉盾標靶）</span>
           <input id="chk-targets" type="checkbox" />
         </label>
+        <label class="toggle-row">
+          <span>🧪 室內測試副本據點（眼前 15m）</span>
+          <input id="chk-dg-test" type="checkbox" />
+        </label>
+        <div class="dg-tool-row">
+          <button id="btn-dg-rescan" type="button" class="btn-mini">🌲 掃描公園</button>
+          <button id="btn-dg-spawn-airdrop" type="button" class="btn-mini">📦 刷空投</button>
+          <button id="btn-dg-reset-cd" type="button" class="btn-mini">⏱️ 重置測冷</button>
+        </div>
+
         <label class="toggle-row">
           <span>🤖 人形 AI 視覺磁吸（實驗·純本機）</span>
           <input id="chk-ai" type="checkbox" />
@@ -347,6 +415,7 @@
         </div>
 
         <div class="stats-box">
+          <div>公園副本掃描：<b id="set-dg-status">尚未掃描</b></div>
           <div>目前判定時速：<b id="set-ac-speed">0 km/h</b>（≥60 鎖槍）</div>
           <div>防作弊狀態：<b id="set-ac-status">正常</b></div>
           <div>伺服器時間校正：<b id="set-ac-clock">待校正</b></div>
@@ -371,6 +440,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script type="module" src="game.js?v=8.4"></script>
+  <script type="module" src="game.js?v=8.4"></script>
 </body>
 </html>
