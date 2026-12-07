@@ -1,7 +1,16 @@
 // ==========================================================
-// GLOBAL AR HUNT v8.0 3D
-// 獨立合成槍聲與試聽面板 + 火箭拿取/滾輪測距(0~300m)/過近誤傷
+// GLOBAL AR HUNT v8.1 3D
+// 獨立戰術地圖模組 (map.js) + 合成槍聲 + 火箭滾輪測距(0~300m)
 // ==========================================================
+import {
+  initTacMap,
+  openTacMap,
+  closeTacMap,
+  isTacMapOpen,
+  updateTacMap,
+  showMapAlert,
+} from "./map.js?v=8.1";
+
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
   authDomain: "ar-ggo.firebaseapp.com",
@@ -11,7 +20,7 @@ const FIREBASE_CONFIG = {
   appId: "1:706225586807:web:af7f6e44acd6e60a8afc72",
 };
 
-const VERSION = "v8.0 3D";
+const VERSION = "v8.1 3D";
 const RADAR_RANGE_M = 300;
 const RESPAWN_MS = 5 * 60 * 1000;
 const SHIELD_HIT_LOCK_MS = 3 * 60 * 1000;
@@ -237,7 +246,7 @@ function showToast(text, duration = 2000) {
   setTimeout(() => el.remove(), duration);
 }
 
-// ── 升級版 Web Audio 程式合成槍聲引擎（預建白噪音＋防破音壓縮器） ──
+// ── Web Audio 程式合成槍聲引擎 ──
 let audioCtx = null;
 let masterOut = null;
 let noiseBuffer = null;
@@ -256,7 +265,6 @@ function ensureAudio() {
     comp.connect(audioCtx.destination);
     masterOut = comp;
 
-    // 預先產生 1.5 秒白噪音 Buffer，連發零延遲
     const len = Math.floor(audioCtx.sampleRate * 1.5);
     noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -490,10 +498,10 @@ function toggleRocketEquip(forceOff = false) {
   updateWeaponStrip();
   updateHudDom();
   setRocketDist(state.rocketDist, true);
-  showToast("🚀 已拿取火箭筒！滑動右側滾輪調整射距，按 LAUNCH 發射", 2000);
+  showToast("🚀 已拿取火箭筒！滑動右側滾輪或點地圖設距", 2000);
 }
 
-// ── 1. 獨立反假造定位檢測（4 秒強制逾時，絕不卡死） ──
+// ── 1. 獨立反假造定位檢測（4 秒強制逾時） ──
 let mockTimer = null;
 function setLoginButtonsEnabled() {
   const ok = state.mockPassed && state.fbReady;
@@ -617,7 +625,7 @@ function computeCompassFromEuler(alpha, beta, gamma) {
   const Vz = -cX * cY;
   let heading = toDeg(Math.atan2(Vx, Vy));
   if (heading < 0) heading += 360;
-  // 修正垂直仰角正負號：鏡頭往上抬為正、往下壓為負
+  // 鏡頭往上抬為正、往下壓為負
   const pitch = toDeg(Math.asin(clamp(Vz, -1, 1)));
   return { heading, pitch };
 }
@@ -898,6 +906,9 @@ function applyIncomingHit(hit) {
   if (dmg > 0) {
     state.hp = Math.max(0, state.hp - dmg);
     state.hurtAlpha = 0.85;
+    if (isTacMapOpen() && state.hp > 0) {
+      showMapAlert(`⚠️ 遭 ${hit.fromName || "敵人"} 攻擊 (-${dmg} HP)！點此立即返回戰場`);
+    }
     if (hit.isSelf && state.hp > 0) {
       showToast(`💥 火箭過近誤傷自己 -${dmg} HP！`, 1800);
     }
@@ -907,6 +918,7 @@ function applyIncomingHit(hit) {
       state.shieldOn = false;
       state.rocketEquipped = false;
       releaseRiotShield();
+      closeTacMap();
       showToast(hit.isSelf ? "💀 你被自己的火箭炸倒了！" : `💀 你被 ${hit.fromName || "敵人"} 擊倒！`);
       if (!hit.isSelf && hit.from && hit.from !== state.uid) {
         sendHitDoc(hit.from, 0, "__KILL_CONFIRM__");
@@ -1034,6 +1046,7 @@ function handleRemoteEvent(ev) {
       });
       if (distMeters(state.lat, state.lng, ev.lat, ev.lng) <= ROCKET_BLAST_M + 8) {
         showToast("⚠️ 火箭彈來襲！快閃避！", 900);
+        showMapAlert("⚠️ 火箭彈來襲！點此返回戰場閃避！");
       }
     } else {
       detonateRocket({ from: ev.from, fromName: ev.fromName, lat: ev.lat, lng: ev.lng, mine: false });
@@ -1525,9 +1538,6 @@ function mainLoop(ts) {
     state.hp = 100;
     syncSelf(true);
   }
-  if (state.firing && !state.rocketEquipped && w.auto) tryFireShot();
-
-  state.spreadDeg = Math.max(w.baseSpread, state.spreadDeg - w.recover * dt);
 
   state.enemies.forEach((e) => {
     e.dispLat += (e.lat - e.dispLat) * Math.min(1, dt * 3.5);
@@ -1554,8 +1564,20 @@ function mainLoop(ts) {
   state.hurtAlpha = Math.max(0, state.hurtAlpha - dt * 1.8);
   const inSmoke = state.smokes.some((s) => distMeters(state.lat, state.lng, s.lat, s.lng) <= 12);
   state.smokeFogAlpha += ((inSmoke ? 1 : 0) - state.smokeFogAlpha) * Math.min(1, dt * 4);
-  if ($("flash-overlay")) $("flash-overlay").style.opacity = state.flashAlpha.toFixed(2);
   if ($("hurt-overlay")) $("hurt-overlay").style.opacity = state.hurtAlpha.toFixed(2);
+
+  // 開啟全螢幕地圖時暫停 AR 畫布與 AI 偵測（省電降溫）
+  if (isTacMapOpen()) {
+    updateTacMap(state, false);
+    updateLiveTimers(now);
+    syncSelf(false);
+    return;
+  }
+
+  if (state.firing && !state.rocketEquipped && w.auto) tryFireShot();
+  state.spreadDeg = Math.max(w.baseSpread, state.spreadDeg - w.recover * dt);
+
+  if ($("flash-overlay")) $("flash-overlay").style.opacity = state.flashAlpha.toFixed(2);
   if ($("smoke-fog-overlay")) $("smoke-fog-overlay").style.opacity = state.smokeFogAlpha.toFixed(2);
   if ($("riot-overlay")) $("riot-overlay").style.opacity = state.riotActive ? "1" : "0";
 
@@ -2027,7 +2049,7 @@ function openFaceCalib() {
   openModal("modal-calib");
 }
 
-// ── 12. 登入 / 登出（含防多重登入接管與踢出） ──
+// ── 12. 登入 / 登出 ──
 async function enterBattle(useGoogle) {
   if (!state.fbReady || !state.mockPassed) return;
   clearBootError();
@@ -2080,6 +2102,7 @@ async function enterBattle(useGoogle) {
     $("game-screen")?.classList.add("active");
     state.inGame = true;
     state.rocketEquipped = false;
+    closeTacMap();
 
     spawnMedkits();
     updateWeaponStrip();
@@ -2097,6 +2120,7 @@ async function enterBattle(useGoogle) {
 async function logoutGame(kicked = false, reason = "") {
   flushBurstQueue();
   detachListeners();
+  closeTacMap();
   if (!kicked && state.db && state.uid) {
     try {
       const { doc, setDoc } = state.fb;
@@ -2125,6 +2149,11 @@ function bindUiEvents() {
   on("btn-guest-login", "click", () => enterBattle(false));
   on("btn-google-login", "click", () => enterBattle(true));
 
+  // 地圖開啟入口（點雷達、雷達標籤或右上角 🗺️）
+  on("radar-wrap", "click", () => { state.firing = false; openTacMap(); });
+  on("radar-tag", "click", () => { state.firing = false; openTacMap(); });
+  on("btn-map", "click", () => { state.firing = false; openTacMap(); });
+
   on("btn-floor-down", "click", () => { state.floor = Math.max(-5, state.floor - 1); updateHudDom(); syncSelf(true); });
   on("btn-floor-up", "click", () => { state.floor = Math.min(99, state.floor + 1); updateHudDom(); syncSelf(true); });
   on("btn-calib", "click", openFaceCalib);
@@ -2138,7 +2167,6 @@ function bindUiEvents() {
   on("btn-reload", "click", startReload);
   on("btn-scope", "click", cycleScope);
 
-  // 火箭滾輪微調與收起
   on("rw-btn-up", "click", () => { setRocketDist(state.rocketDist + 1, true); playTone("tick"); });
   on("rw-btn-down", "click", () => { setRocketDist(state.rocketDist - 1, true); playTone("tick"); });
   on("rw-btn-cancel", "click", () => toggleRocketEquip(true));
@@ -2253,6 +2281,14 @@ function bindUiEvents() {
 // ── 啟動入口 ──
 try {
   initRocketWheel();
+  initTacMap({
+    getState: () => state,
+    distMeters,
+    bearingDeg,
+    offsetLatLng,
+    showToast,
+    onSetRocketDist: (d) => setRocketDist(d, true),
+  });
   bindUiEvents();
   runAntiMockGpsCheck();
   initFirebase();
