@@ -6,6 +6,7 @@ export const STARTER_COINS = 500;
 export const DAILY_SIGNIN_COIN = 100;
 export const MEDKIT_COIN_REWARD = 10;
 export const MEDKIT_COIN_DAILY_MAX = 10;
+export const HELL_KEY_DAILY_MAX = 2;
 export const KILL_COIN_REWARD = 30;
 export const ADRENALINE_DURATION_MS = 30 * 1000;
 export const ADRENALINE_COOLDOWN_MS = 15 * 1000;
@@ -18,7 +19,8 @@ export const SHOP_ITEMS = [
   { id: "adrA", name: "腎上腺素 A 型", shortName: "腎上腺A", buffLabel: "A型", icon: "🔴", dot: "red", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "目標+30%", desc: "目標框與命中判定放大 30% · 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
   { id: "adrB", name: "腎上腺素 B 型", shortName: "腎上腺B", buffLabel: "B型", icon: "🟡", dot: "yellow", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "換彈-30%", desc: "換彈速度加快 30%（時間 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
   { id: "adrC", name: "腎上腺素 C 型", shortName: "腎上腺C", buffLabel: "C型", icon: "🔵", dot: "blue", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "散射-30%", desc: "減少子彈散射 30%（散佈 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
-  { id: "dungeonKey", name: "副本鑰匙", shortName: "鑰匙", icon: "🔑", dot: "gold", price: 150, cdMs: 0, sub: "副本用", desc: "立即跳過公園據點 2 小時冷卻時間，直接開啟副本", inQuickBar: false, isAdrenaline: false },
+  { id: "dungeonKey", name: "副本鑰匙", shortName: "鑰匙", icon: "🔑", dot: "gold", price: 150, cdMs: 0, sub: "普/困用", desc: "立即跳過普通／困難據點 2 小時冷卻時間，直接開啟副本", inQuickBar: false, isAdrenaline: false },
+  { id: "hellKey", name: "地獄副本鑰匙", shortName: "地獄鑰匙", icon: "🗝️", dot: "red", price: 400, cdMs: 0, dailyLimit: HELL_KEY_DAILY_MAX, dailyKey: "hellKeyBought", sub: "地獄用", desc: `立即跳過地獄級據點 4 小時冷卻時間（單日限購 ${HELL_KEY_DAILY_MAX} 支）`, inQuickBar: false, isAdrenaline: false },
 ];
 
 export const QUICK_SUPPLY_ITEMS = SHOP_ITEMS.filter((it) => it.inQuickBar);
@@ -37,7 +39,7 @@ export function getTodayKey(ts = nowMs()) {
 }
 
 export function createDefaultInv() {
-  return { plate: 0, med: 0, adrA: 0, adrB: 0, adrC: 0, dungeonKey: 0 };
+  return { plate: 0, med: 0, adrA: 0, adrB: 0, adrC: 0, dungeonKey: 0, hellKey: 0 };
 }
 
 export function createDefaultCd() {
@@ -54,7 +56,10 @@ export function normalizeInv(raw) {
 export function ensureDailyReset(state) {
   const today = getTodayKey();
   if (!state.daily || state.daily.date !== today) {
-    state.daily = { date: today, signedIn: false, medCoinCount: 0 };
+    state.daily = { date: today, signedIn: false, medCoinCount: 0, hellKeyBought: 0 };
+  } else {
+    if (typeof state.daily.medCoinCount !== "number") state.daily.medCoinCount = 0;
+    if (typeof state.daily.hellKeyBought !== "number") state.daily.hellKeyBought = 0;
   }
   return state.daily;
 }
@@ -166,16 +171,25 @@ export function renderShopModal() {
   list.innerHTML = "";
   SHOP_ITEMS.forEach((item) => {
     const owned = st.inv[item.id] || 0;
+    const hasLimit = Boolean(item.dailyLimit && item.dailyKey);
+    const boughtToday = hasLimit ? (daily[item.dailyKey] || 0) : 0;
+    const soldOut = hasLimit && boughtToday >= item.dailyLimit;
+    const limitTag = hasLimit ? ` · 今日 ${boughtToday}/${item.dailyLimit}` : "";
+
     const row = document.createElement("div");
     row.className = "shop-item";
     row.innerHTML = `
       <div class="shop-item-info">
-        <b>${item.icon} ${item.name}</b>（持有：<span class="coin-num">${owned}</span>）
+        <b>${item.icon} ${item.name}</b>（持有：<span class="coin-num">${owned}</span>${limitTag}）
         <div class="muted">${item.desc}</div>
       </div>
-      <button type="button" class="btn-mini gold js-buy-item">${item.price} 幣</button>`;
+      <button type="button" class="btn-mini gold js-buy-item">${soldOut ? "今日已滿" : `${item.price} 幣`}</button>`;
     const btn = row.querySelector(".js-buy-item");
-    if (st.coins < item.price) btn?.classList.add("cant-afford");
+    if (soldOut) {
+      if (btn) btn.disabled = true;
+    } else if (st.coins < item.price) {
+      btn?.classList.add("cant-afford");
+    }
     btn?.addEventListener("click", () => buyCoinItem(item));
     list.appendChild(row);
   });
@@ -183,14 +197,31 @@ export function renderShopModal() {
 
 function buyCoinItem(item) {
   const st = deps.getState();
+  const daily = ensureDailyReset(st);
+
+  if (item.dailyLimit && item.dailyKey) {
+    const bought = daily[item.dailyKey] || 0;
+    if (bought >= item.dailyLimit) {
+      deps.showToast(`⏳ ${item.name}今日已達限購上限 (${item.dailyLimit}/${item.dailyLimit})，明日重置`, 1800);
+      return;
+    }
+  }
   if (st.coins < item.price) {
     deps.showToast(`🪙 遊戲幣不足（需要 ${item.price} 幣）`, 1400);
     return;
   }
+
   st.coins -= item.price;
   st.inv[item.id] = (st.inv[item.id] || 0) + 1;
+  if (item.dailyLimit && item.dailyKey) {
+    daily[item.dailyKey] = (daily[item.dailyKey] || 0) + 1;
+  }
+
   deps.playTone?.("hit");
-  deps.showToast(`✅ 已購買 ${item.name}（持有 ${st.inv[item.id]}）`, 1300);
+  const quotaMsg = item.dailyLimit && item.dailyKey
+    ? ` · 今日 ${daily[item.dailyKey]}/${item.dailyLimit}`
+    : "";
+  deps.showToast(`✅ 已購買 ${item.name}（持有 ${st.inv[item.id]}${quotaMsg}）`, 1400);
   renderShopModal();
   renderSupplyStrip();
   deps.syncSelf?.(true);
