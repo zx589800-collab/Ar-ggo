@@ -51,11 +51,11 @@ const SOUND_STYLES = [
 ];
 
 const WEAPONS = [
-  { id: "pistol", name: "手槍", range: 100, mag: 15, reloadMs: 1200, fireMs: 220, auto: false, minDmg: 1, maxDmg: 30, scopes: [1], baseSpread: 1.6, perShot: 1.9, maxSpread: 6.2, recover: 16 },
+  { id: "pistol", name: "手槍", range: 100, mag: 15, reloadMs: 1000, fireMs: 220, auto: false, minDmg: 1, maxDmg: 30, scopes: [1], baseSpread: 1.6, perShot: 1.9, maxSpread: 6.2, recover: 16 },
   { id: "smg", name: "衝鋒槍", range: 200, mag: 35, reloadMs: 1500, fireMs: 70, auto: true, minDmg: 1, maxDmg: 30, scopes: [1], baseSpread: 4.2, perShot: 1.65, maxSpread: 16.5, recover: 14.5 },
-  { id: "rifle", name: "步槍", range: 400, mag: 30, reloadMs: 1800, fireMs: 135, auto: true, minDmg: 25, maxDmg: 70, scopes: [1, 2], baseSpread: 1.5, perShot: 1.15, maxSpread: 8.2, recover: 14 },
+  { id: "rifle", name: "步槍", range: 400, mag: 30, reloadMs: 2000, fireMs: 135, auto: true, minDmg: 25, maxDmg: 70, scopes: [1, 2], baseSpread: 1.5, perShot: 1.15, maxSpread: 8.2, recover: 14 },
   { id: "lmg", name: "輕機槍", range: 300, mag: 50, reloadMs: 3000, fireMs: 120, auto: true, minDmg: 25, maxDmg: 70, scopes: [1], baseSpread: 3.6, perShot: 1.4, maxSpread: 14.5, recover: 9.5 },
-  { id: "sniper", name: "狙擊槍", range: 800, mag: 5, reloadMs: 2500, fireMs: 900, auto: false, minDmg: 65, maxDmg: 100, scopes: [1, 4, 8], baseSpread: 5.2, perShot: 5.5, maxSpread: 13.5, recover: 8 },
+  { id: "sniper", name: "狙擊槍", range: 800, mag: 5, reloadMs: 4000, fireMs: 900, auto: false, minDmg: 65, maxDmg: 100, scopes: [1, 4, 8], baseSpread: 5.2, perShot: 5.5, maxSpread: 13.5, recover: 8 },
 ];
 
 // ── 安全 DOM 工具與手機端全域錯誤顯示 ──
@@ -316,7 +316,6 @@ function playGunSound(weaponId, styleOverride) {
       playOscPunch(ctx, t, 0.075, "triangle", 250 * freqScale, 68, 0.28 * bassBoost);
       if (isSup) playOscPunch(ctx, t + 0.025, 0.025, "square", 950, 420, 0.07);
     } else if (weaponId === "smg") {
-      // 高射速連發不刺耳
       playNoiseBurst(ctx, t, 0.062 * tailScale, "bandpass", 1550 * freqScale, 460 * freqScale, isSup ? 1.6 : 0.9, isSup ? 0.18 : 0.28);
       playOscPunch(ctx, t, 0.052, "triangle", 190 * freqScale, 58, 0.2 * bassBoost);
     } else if (weaponId === "rifle") {
@@ -326,22 +325,18 @@ function playGunSound(weaponId, styleOverride) {
     } else if (weaponId === "lmg") {
       playNoiseBurst(ctx, t, 0.2 * tailScale, "lowpass", 2500 * freqScale, 260 * freqScale, 0.7, isSup ? 0.28 : 0.58);
       playOscPunch(ctx, t, 0.13, "sawtooth", 142 * freqScale, 32, 0.36 * bassBoost);
-      // 金屬機匣敲擊感
       playOscPunch(ctx, t + 0.015, 0.035, "square", 720, 260, 0.09);
     } else if (weaponId === "sniper") {
       playNoiseBurst(ctx, t, 0.42 * tailScale, "lowpass", 4600 * freqScale, 170, 0.5, isSup ? 0.35 : 0.78);
       playOscPunch(ctx, t, 0.24 * tailScale, "sine", 150, 24, 0.52 * bassBoost);
       playOscPunch(ctx, t, 0.12, "sawtooth", 210 * freqScale, 45, 0.32 * bassBoost);
-      // 遠距回響
       if (!isSup) {
         playNoiseBurst(ctx, t + 0.11, 0.26 * tailScale, "bandpass", 920, 240, 0.8, 0.2);
         playNoiseBurst(ctx, t + 0.24, 0.32 * tailScale, "lowpass", 520, 140, 0.7, 0.12);
       }
-      // 拉栓機械聲
       playOscPunch(ctx, t + 0.46, 0.03, "triangle", 1150, 620, 0.08);
       playOscPunch(ctx, t + 0.58, 0.035, "triangle", 760, 1320, 0.09);
     } else if (weaponId === "rocket_launch") {
-      // 火箭筒點火 + 噴射尾焰 Whoosh
       playOscPunch(ctx, t, 0.16, "sine", 130, 38, 0.42 * bassBoost);
       playNoiseBurst(ctx, t, 0.48, "bandpass", 360, 1350, 1.1, 0.44);
       playNoiseBurst(ctx, t + 0.14, 0.38, "lowpass", 1100, 220, 0.7, 0.28);
@@ -435,7 +430,6 @@ function initRocketWheel() {
     }
   }, { passive: true });
 
-  // 支援電腦滑鼠滾輪逐格微調
   wheel.addEventListener("wheel", (e) => {
     e.preventDefault();
     const delta = e.deltaY < 0 ? ROCKET_WHEEL_STEP : -ROCKET_WHEEL_STEP;
@@ -913,7 +907,6 @@ function applyIncomingHit(hit) {
       state.rocketEquipped = false;
       releaseRiotShield();
       showToast(hit.isSelf ? "💀 你被自己的火箭炸倒了！" : `💀 你被 ${hit.fromName || "敵人"} 擊倒！`);
-      // 自傷不給自己加擊殺分
       if (!hit.isSelf && hit.from && hit.from !== state.uid) {
         sendHitDoc(hit.from, 0, "__KILL_CONFIRM__");
       }
@@ -1003,7 +996,6 @@ function detonateRocket(rk) {
   state.explosions.push({ lat: rk.lat, lng: rk.lng, startMs: now, endMs: now + 520 });
   if (d <= 260) playGunSound("rocket_boom");
 
-  // 若自己發射，判定測試標靶傷害
   if (rk.mine && state.targetsEnabled) {
     state.targets.forEach((t) => {
       const td = distMeters(rk.lat, rk.lng, t.lat, t.lng);
@@ -1011,7 +1003,6 @@ function detonateRocket(rk) {
     });
   }
 
-  // 爆炸半徑 15m 內傷害（敵人與過近的自己都會受傷）
   if (d <= ROCKET_BLAST_M) {
     const dmg = calcRocketDamage(d);
     applyIncomingHit({
@@ -1141,7 +1132,6 @@ function tryFireShot() {
   if (!state.inGame || now < state.deadUntil) return;
   if (state.shieldOn) { showToast("🛡️ 保護裝置開啟中，已鎖定開火", 900); state.firing = false; return; }
 
-  // 若正拿取火箭，點擊射擊改為發射火箭
   if (state.rocketEquipped) {
     state.firing = false;
     launchEquippedRocket();
@@ -1455,7 +1445,6 @@ function drawRadar(now) {
   ctx.textAlign = "center";
   ctx.fillText("N", cx + Math.cos(nAng) * (R - 9), cy + Math.sin(nAng) * (R - 9) + 3);
 
-  // 裝備火箭時，於雷達上標示落點與 15m 爆炸半徑
   if (state.rocketEquipped) {
     const ry = cy - (clamp(state.rocketDist, 0, RADAR_RANGE_M) / RADAR_RANGE_M) * R;
     const blastR = Math.max(4, (ROCKET_BLAST_M / RADAR_RANGE_M) * R);
@@ -1956,7 +1945,6 @@ function renderArmory() {
       </div>`;
     row.querySelector(".js-test-snd")?.addEventListener("click", () => {
       if (w.auto) {
-        // 連發槍試聽 3 連發手感
         playGunSound(w.id);
         setTimeout(() => playGunSound(w.id), w.fireMs);
         setTimeout(() => playGunSound(w.id), w.fireMs * 2);
@@ -1967,7 +1955,6 @@ function renderArmory() {
     el.appendChild(row);
   });
 
-  // 火箭音效試聽列
   const rkRow = document.createElement("div");
   rkRow.className = "armory-row";
   rkRow.innerHTML = `
