@@ -1,6 +1,6 @@
 // ==========================================================
 // GLOBAL AR HUNT v8.5 3D
-// 地區副本 (dungeon.js) + 像素敵人 (sprites.js) + 組隊 (party.js)
+// 五色固定地區副本 (dungeon.js) + 像素敵人 (sprites.js) + 組隊 (party.js)
 // + 防作弊 (anticheat.js) + 雙幣商店 (shop.js) + 戰術地圖 (map.js)
 // ==========================================================
 import {
@@ -12,7 +12,7 @@ import {
   ADRENALINE_COOLDOWN_MS, createDefaultInv, createDefaultCd, normalizeInv,
   ensureDailyReset, getActiveAdrenaline, claimStarterCoins, initShopUi,
   openShopModal, renderShopModal, renderSupplyStrip, updateSupplyAndBuffTimers,
-} from "./shop.js?v=8.5";
+} from "./shop.js?v=8.5.3";
 
 import {
   initAntiCheat, resetAntiCheatSession, grantGpsExemption, serverNow,
@@ -27,15 +27,16 @@ import {
 } from "./party.js?v=8.4";
 
 import {
-  DUNGEON_COOLDOWN_MS, SITE_TRIGGER_M, AIRDROP_TRIGGER_M, AIRDROP_LOOT_M,
-  DUNGEON_MODES, initDungeon, getDungeonStats, refreshNearbyParkSites,
-  setTestSiteEnabled, clearTestSiteCooldown, spawnAirdropNow, removeActiveAirdrop,
-  stepAirdropSpawner, getAllDungeonSites, getSiteById,
+  SITE_TRIGGER_M, AIRDROP_TRIGGER_M, AIRDROP_LOOT_M,
+  DUNGEON_MODES, SITE_COLORS, initDungeon, getDungeonStats, refreshNearbyParkSites,
+  setTestSiteEnabled, setTestSiteVariant, getTestSiteVariant, clearTestSiteCooldown,
+  spawnAirdropNow, removeActiveAirdrop, stepAirdropSpawner,
+  getAllDungeonSites, getSiteById, getSiteVariant, getNextRotationMs, getRequiredKeyMeta,
   attachDungeonSlotListener, detachDungeonSlotListener,
   getSiteStatus, tryClaimSiteSlot, releaseSiteSlot,
   buildDungeonMapMarkers, buildWaveMobs, buildBossSummonMobs,
   rollRandomDropItems, getModeReward,
-} from "./dungeon.js?v=8.5";
+} from "./dungeon.js?v=8.5.3";
 
 import { drawPixelMob } from "./sprites.js?v=8.5";
 
@@ -61,7 +62,7 @@ const GRENADE_FUSE_MS = 1000;
 const GRENADE_RESPAWN_MS = 2 * 60 * 1000;
 const SMOKE_DURATION_MS = 14000;
 const ROCKET_COST = 10;
-const REVIVE_COST = 50;
+const REVIVE_COST = 100;
 const ROCKET_DAMAGE = 90;
 const ROCKET_MIN_SPLASH = 35;
 const ROCKET_BLAST_M = 15;
@@ -124,11 +125,9 @@ const state = {
   partyCode: "", partyPass: "", partyKey: "",
   // 副本狀態
   inDungeon: false,
-  dungeon: null,        // { site, modeId, difficulty, wave, maxWaves, consumedKey, prevCooldownUntil, lootReady }
+  dungeon: null,        // { site, variant, modeId, difficulty, wave, maxWaves, teamCount, consumedKey, prevCooldownUntil, lootReady, dropsEarned }
   dungeonEnemies: [],   // 像素敵人陣列
   selectedSiteId: null, // 彈窗目前選中的據點 ID
-  dgChoiceMode: "tower",
-  dgChoiceDiff: "normal",
   hp: 100, kills: 0, deaths: 0, points: 0, coins: 0, starterClaimed: false, cheatFlags: 0,
   inv: createDefaultInv(), itemCdUntil: createDefaultCd(), activeBuff: null, daily: null, supplyOpen: false,
   rockets: 0, revives: 0, floor: 1, deadUntil: 0,
@@ -181,6 +180,15 @@ function calcRocketDamage(distM) {
 }
 function fmtMMSS(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  if (s >= 3600) {
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return `${h}h${String(m).padStart(2, "0")}m`;
+  }
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 function cardinal(deg) {
@@ -807,7 +815,7 @@ function applyIncomingHit(hit) {
   updateHudDom(); syncSelf(true);
 }
 
-// ── 5. 地區副本系統（選擇、開戰、像素敵人 AI、Boss 大招／閃光斷招、結算與空投開箱） ──
+// ── 5. 地區副本系統（5 色固定公園副本、每 6 小時輪替、地獄 4h 冷卻 / 地獄鑰匙、像素敵人 AI） ──
 function syncDungeonMapMarkers() {
   if (!state.inGame) return;
   const items = buildDungeonMapMarkers(state, (site) => {
@@ -823,28 +831,41 @@ function openDungeonModal(siteId) {
   state.selectedSiteId = site.id;
 
   const now = serverNow();
+  const variant = getSiteVariant(site, now);
+  const vClass = site.isAirdrop ? "v-airdrop" : `v-${variant.id}`;
+  const isHell = !site.isAirdrop && variant.difficulty === "hell";
   const dist = Math.round(distMeters(state.lat, state.lng, site.lat, site.lng));
 
-  if ($("dg-modal-title")) $("dg-modal-title").textContent = site.isAirdrop ? `${site.icon} 高價值空投事件` : `${site.icon} 地區副本據點`;
-  if ($("dg-site-name")) $("dg-site-name").textContent = site.name;
-  if ($("dg-site-meta")) {
-    $("dg-site-meta").textContent = site.isAirdrop
-      ? `${site.category} · 距離 ${dist}m · 剩餘 ${Math.max(1, Math.ceil(((site.expiresAt || 0) - now) / 60000))} 分鐘`
-      : `${site.category} · 距離 ${dist}m · 限 1 隊 · 冷卻 2 小時`;
+  const card = $("dg-site-card");
+  if (card) card.className = `dg-site-card ${vClass}`;
+  const badge = $("dg-variant-badge");
+  if (badge) {
+    badge.className = `dg-variant-badge ${vClass}`;
+    badge.textContent = `${variant.icon} ${variant.label}`;
+  }
+  const rotChip = $("dg-rotation-info");
+  if (rotChip) {
+    if (site.isAirdrop) {
+      const remMin = Math.max(1, Math.ceil(((site.expiresAt || 0) - now) / 60000));
+      rotChip.textContent = `限時 ${remMin}m`;
+    } else if (site.isTest) {
+      rotChip.textContent = "測試切換";
+    } else {
+      rotChip.textContent = `輪替 ${fmtDuration(getNextRotationMs(now))}`;
+    }
   }
 
+  if ($("dg-modal-title")) $("dg-modal-title").textContent = site.isAirdrop ? `${site.icon} 高價值空投事件` : `${variant.icon} 地區副本據點`;
+  if ($("dg-site-name")) $("dg-site-name").textContent = site.name;
+
   const stBox = $("dg-site-status");
-  const modeBlock = $("dg-mode-block");
-  const diffBlock = $("dg-diff-block");
   const keyRow = $("dg-key-row");
   const startBtn = $("btn-dg-start");
   const keyBtn = $("btn-dg-start-key");
 
   if (site.isAirdrop) {
-    state.dgChoiceMode = "airdrop";
-    state.dgChoiceDiff = site.difficulty || "normal";
-    modeBlock?.classList.add("hidden");
-    diffBlock?.classList.add("hidden");
+    const remMin = Math.max(1, Math.ceil(((site.expiresAt || 0) - now) / 60000));
+    if ($("dg-site-meta")) $("dg-site-meta").textContent = `${site.category} · 距離 ${dist}m · 剩餘 ${remMin} 分鐘`;
     keyRow?.classList.add("hidden");
     keyBtn?.classList.add("hidden");
     if (stBox) {
@@ -852,23 +873,29 @@ function openDungeonModal(siteId) {
       stBox.textContent = dist <= AIRDROP_TRIGGER_M ? "✅ 可直接開戰清守衛" : `⚠️ 需走近至 ${AIRDROP_TRIGGER_M}m 內（目前 ${dist}m）`;
     }
     if (startBtn) {
+      startBtn.className = "btn-primary";
       startBtn.disabled = dist > AIRDROP_TRIGGER_M;
-      startBtn.textContent = state.dgChoiceDiff === "hard" ? "🔥 挑戰紅箱守衛（困難）" : "📦 挑戰空投守衛（普通）";
+      startBtn.textContent = variant.difficulty === "hard" ? "🔥 挑戰紅箱守衛（困難）" : "📦 挑戰空投守衛（普通）";
     }
-    renderDungeonRewardPreview();
+    renderDungeonRewardPreview(variant);
     openModal("modal-dungeon");
     return;
   }
 
-  modeBlock?.classList.remove("hidden");
-  diffBlock?.classList.remove("hidden");
-  if (state.dgChoiceMode === "airdrop") state.dgChoiceMode = "tower";
-  updateDungeonChoiceButtons();
+  const keyMeta = getRequiredKeyMeta(variant.difficulty);
+  const ownedKeys = Number(state.inv?.[keyMeta.keyId] || 0);
+  if ($("dg-site-meta")) {
+    $("dg-site-meta").textContent = `${site.category} · 距離 ${dist}m · 限 1 隊 · 冷卻 ${keyMeta.cdHours} 小時`;
+  }
+  if ($("dg-key-label")) {
+    $("dg-key-label").innerHTML = `${keyMeta.icon} 持有${keyMeta.name}：<b id="dg-key-count">${ownedKeys}</b> 把`;
+  }
+  if ($("dg-key-hint")) {
+    $("dg-key-hint").textContent = `可跳過 ${keyMeta.cdHours} 小時冷卻`;
+  }
+  keyRow?.classList.toggle("is-hell", isHell);
 
   const slotSt = getSiteStatus(site, state, now);
-  const ownedKeys = state.inv?.dungeonKey || 0;
-  if ($("dg-key-count")) $("dg-key-count").textContent = String(ownedKeys);
-
   const inPvpLock = now < (state.shieldLockUntil || 0);
   const tooFar = !site.isTest && dist > SITE_TRIGGER_M;
 
@@ -879,21 +906,21 @@ function openDungeonModal(siteId) {
     }
     keyRow?.classList.add("hidden");
     keyBtn?.classList.add("hidden");
-    if (startBtn) { startBtn.disabled = true; startBtn.textContent = "場地已被佔用"; }
+    if (startBtn) { startBtn.className = "btn-primary"; startBtn.disabled = true; startBtn.textContent = "場地已被佔用"; }
   } else if (slotSt.status === "cooldown") {
     if (stBox) {
       stBox.className = "dg-site-status is-cooldown";
-      stBox.textContent = `⏳ 場地冷卻中（剩 ${fmtMMSS(slotSt.cooldownLeftMs)}）`;
+      stBox.textContent = `⏳ 場地冷卻中（剩 ${fmtDuration(slotSt.cooldownLeftMs)}）`;
     }
     keyRow?.classList.remove("hidden");
-    keyBtn?.classList.remove("hidden");
-    if (startBtn) { startBtn.disabled = true; startBtn.textContent = "場地冷卻中"; }
     if (keyBtn) {
+      keyBtn.className = isHell ? "btn-hell" : "btn-gold";
       keyBtn.disabled = inPvpLock || tooFar || ownedKeys <= 0;
       keyBtn.textContent = ownedKeys > 0
-        ? `🔑 消耗 1 把鑰匙立即開打（剩 ${ownedKeys} 把）`
-        : "🔑 鑰匙不足（商店 150 幣購買）";
+        ? `${keyMeta.icon} 消耗 1 把${keyMeta.name}立即開打（剩 ${ownedKeys} 把）`
+        : `${keyMeta.icon} ${keyMeta.name}不足（商店 ${keyMeta.price} 幣購買）`;
     }
+    if (startBtn) { startBtn.className = "btn-primary"; startBtn.disabled = true; startBtn.textContent = "場地冷卻中"; }
   } else {
     if (stBox) {
       stBox.className = "dg-site-status";
@@ -904,43 +931,43 @@ function openDungeonModal(siteId) {
     keyRow?.classList.add("hidden");
     keyBtn?.classList.add("hidden");
     if (startBtn) {
+      startBtn.className = isHell ? "btn-hell" : "btn-primary";
       startBtn.disabled = inPvpLock || tooFar;
-      startBtn.textContent = "開始挑戰副本";
+      startBtn.textContent = isHell ? "🔥 開始挑戰地獄副本" : "開始挑戰副本";
     }
   }
 
-  renderDungeonRewardPreview();
+  renderDungeonRewardPreview(variant);
   openModal("modal-dungeon");
 }
 
-function updateDungeonChoiceButtons() {
-  $("btn-dg-mode-tower")?.classList.toggle("active", state.dgChoiceMode === "tower");
-  $("btn-dg-mode-boss")?.classList.toggle("active", state.dgChoiceMode === "boss");
-  $("btn-dg-diff-normal")?.classList.toggle("active", state.dgChoiceDiff === "normal");
-  $("btn-dg-diff-hard")?.classList.toggle("active", state.dgChoiceDiff === "hard");
-}
-
-function renderDungeonRewardPreview() {
+function renderDungeonRewardPreview(variant) {
   const box = $("dg-reward-box");
-  if (!box) return;
-  const rew = getModeReward(state.dgChoiceMode, state.dgChoiceDiff, true);
-  const mode = DUNGEON_MODES[state.dgChoiceMode];
-  const diffName = state.dgChoiceDiff === "hard" ? "困難 ×1.5" : "普通";
+  if (!box || !variant) return;
+  const rew = getModeReward(variant.modeId, variant.difficulty, true);
+  const mode = DUNGEON_MODES[variant.modeId];
+  const rRaw = mode?.rewards?.[variant.difficulty] || mode?.rewards?.normal;
   const dropText = rew.dropMax > 0
     ? `清怪隨機掉落 <b>${rew.dropMin}～${rew.dropMax}</b> 件補給道具`
-    : (state.dgChoiceMode === "boss" ? `隊員通關另得 <b>+${mode.rewards[state.dgChoiceDiff].memberPts}</b> 積分` : "無額外道具掉落");
+    : (variant.modeId === "boss" ? `隊員通關另得 <b>+${rRaw?.memberPts || 0}</b> 積分` : "無額外道具掉落");
   const ptsText = rew.pts > 0 ? ` · 隊長/單人 <b>+${rew.pts}</b> 積分` : "";
+  const bossTip = variant.difficulty === "hell"
+    ? `<div class="muted">⚠️ 地獄 Boss：3,000 HP + 1,000 甲｜大招 95 傷（必舉盾或閃光斷招）</div>`
+    : "";
   box.innerHTML = `
-    <div><b>${mode.icon} ${mode.name}（${diffName}）</b>：通關每人 <b>+${rew.coins}</b> 遊戲幣${ptsText}</div>
+    <div><b>${variant.icon} ${mode.name}（${variant.diffName}）</b>：通關每人 <b>+${rew.coins}</b> 遊戲幣${ptsText}</div>
     <div class="muted">${dropText} · ${mode.desc}</div>
+    ${bossTip}
   `;
 }
 
 async function startDungeonRun(useKey = false) {
   const site = getSiteById(state.selectedSiteId);
   if (!site) return;
-  const modeId = site.isAirdrop ? "airdrop" : state.dgChoiceMode;
-  const difficulty = site.isAirdrop ? (site.difficulty || "normal") : state.dgChoiceDiff;
+  const now = serverNow();
+  const variant = getSiteVariant(site, now);
+  const modeId = variant.modeId;
+  const difficulty = variant.difficulty;
 
   const claim = await tryClaimSiteSlot(state.db, state.fb, site, modeId, difficulty, useKey, state);
   if (!claim.ok) {
@@ -949,20 +976,23 @@ async function startDungeonRun(useKey = false) {
   }
 
   if (claim.consumedKey) {
-    state.inv.dungeonKey = Math.max(0, (state.inv.dungeonKey || 0) - 1);
+    const keyMeta = getRequiredKeyMeta(difficulty);
+    const kId = claim.consumedKeyId || keyMeta.keyId;
+    state.inv[kId] = Math.max(0, (state.inv[kId] || 0) - 1);
     renderSupplyStrip();
-    showToast("🔑 已消耗 1 把副本鑰匙跳過冷卻！", 1800);
+    showToast(`${keyMeta.icon} 已消耗 1 把${keyMeta.name}跳過冷卻！`, 1800);
   }
 
-  const now = serverNow();
+  const startNow = serverNow();
   const mode = DUNGEON_MODES[modeId];
-  const teamCount = 1 + getOnlineAllies(state, ACTIVE_WINDOW_MS, now).length;
+  const teamCount = 1 + getOnlineAllies(state, ACTIVE_WINDOW_MS, startNow).length;
 
   state.inDungeon = true;
   state.shieldOn = false;
   state.rocketEquipped = false;
   state.dungeon = {
     site,
+    variant,
     modeId,
     difficulty,
     wave: 1,
@@ -973,7 +1003,7 @@ async function startDungeonRun(useKey = false) {
     lootReady: false,
     dropsEarned: 0,
   };
-  state.dungeonEnemies = buildWaveMobs(modeId, difficulty, 1, site.lat, site.lng, teamCount, state.floor, now);
+  state.dungeonEnemies = buildWaveMobs(modeId, difficulty, 1, site.lat, site.lng, teamCount, state.floor, startNow);
 
   closeModals();
   closeTacMap();
@@ -981,7 +1011,7 @@ async function startDungeonRun(useKey = false) {
   updateHudDom();
   syncDungeonMapMarkers();
   syncSelf(true);
-  showToast(`${mode.icon} 進入「${site.name}」${mode.name}！副本內已啟用 PvP 保護`, 2500);
+  showToast(`${variant.icon} 進入「${site.name}」${variant.label}！（副本內 PvP 保護）`, 2500);
 }
 
 async function finishDungeonRun(cleared, reasonText = "") {
@@ -997,7 +1027,7 @@ async function finishDungeonRun(cleared, reasonText = "") {
   if ($("boss-warn-banner")) $("boss-warn-banner").classList.add("hidden");
 
   if (!site.isAirdrop) {
-    await releaseSiteSlot(state.db, state.fb, site, state, cleared, dg.prevCooldownUntil);
+    await releaseSiteSlot(state.db, state.fb, site, state, cleared, dg.prevCooldownUntil, dg.difficulty);
   } else {
     removeActiveAirdrop();
   }
@@ -1020,7 +1050,8 @@ async function finishDungeonRun(cleared, reasonText = "") {
     renderSupplyStrip();
     const ptStr = rew.pts > 0 ? ` · 🏆 +${rew.pts} 分` : "";
     const dropStr = extraDrops.length > 0 ? ` · 獲得 ${extraDrops.map((x) => `${x.icon}${x.name}`).join("、")}` : "";
-    const cdStr = !site.isAirdrop ? "（場地冷卻 2 小時）" : (wasHardAirdrop ? "（紅箱通關）" : "");
+    const cdHours = dg.difficulty === "hell" ? 4 : 2;
+    const cdStr = !site.isAirdrop ? `（場地冷卻 ${cdHours} 小時）` : (wasHardAirdrop ? "（紅箱通關）" : "");
     showToast(`🎉 副本通關！🪙 +${rew.coins} 幣${ptStr}${dropStr}${cdStr}`, 3400);
     playTone("hit");
   } else if (reasonText) {
@@ -1168,7 +1199,6 @@ function damageDungeonMob(mob, dmg) {
     const dg = state.dungeon;
     if (mob.hp <= 0) {
       killed = true;
-      // 模式 1 / 3 清怪有機率直接掉落少量補給道具
       if (dg && (dg.modeId === "tower" || dg.modeId === "airdrop")) {
         const rew = getModeReward(dg.modeId, dg.difficulty, true);
         if ((dg.dropsEarned || 0) < rew.dropMax && Math.random() < (dg.difficulty === "hard" ? 0.35 : 0.22)) {
@@ -1182,7 +1212,6 @@ function damageDungeonMob(mob, dmg) {
         }
       }
     } else if (mob.isBoss && dg && Array.isArray(mob.summonMarks)) {
-      // Boss 存活且跌破血量門檻時召喚增援
       const ratio = mob.hp / Math.max(1, mob.maxHp);
       while (mob.summonMarks.length > 0 && ratio <= mob.summonMarks[0]) {
         mob.summonMarks.shift();
@@ -1403,7 +1432,7 @@ function tryFireShot() {
   updateHudDom();
 }
 
-// ── 8. 護盾控制 ──
+// ── 8. 護盾控制（副本內禁止開啟被動保護裝置） ──
 function holdRiotShield(pointerId) {
   const now = serverNow();
   if (now < state.deadUntil) return;
@@ -1422,6 +1451,10 @@ function releaseRiotShield() {
 function toggleProtectionShield() {
   const now = serverNow();
   if (now < state.deadUntil) return;
+  if (state.inDungeon) {
+    showToast("🛡️ 副本進行中無法開啟保護裝置", 1200);
+    return;
+  }
   if (!state.shieldOn && now < state.shieldLockUntil) { showToast(`🔒 保護裝置鎖定中（剩 ${fmtMMSS(state.shieldLockUntil - now)}）`, 1400); return; }
   state.shieldOn = !state.shieldOn;
   if (state.shieldOn) { state.firing = false; state.rocketEquipped = false; }
@@ -1511,7 +1544,7 @@ async function stepAiDetect(now) {
   } catch (_) {}
 }
 
-// ── 11. AR 投影與主迴圈（隊友藍 / 敵人紅 / 護盾綠 / 副本像素敵人） ──
+// ── 11. AR 投影與主迴圈（隊友藍 / 敵人紅 / 護盾綠 / 副本像素敵人 / 5 色據點雷達） ──
 function projectGeo(lat, lng, floorDiff, cw, ch, zoom) {
   const dist = distMeters(state.lat, state.lng, lat, lng);
   const dH = diffDeg(bearingDeg(state.lat, state.lng, lat, lng), state.heading);
@@ -1574,17 +1607,29 @@ function drawRadar(now) {
     ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(cx, ry, blastR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, ry); ctx.stroke(); ctx.restore();
   }
-  const plot = (lat, lng, color, size, strokeCol = null) => {
+  const plot = (lat, lng, color, size, strokeCol = null, lineW = 1.3) => {
     const d = distMeters(state.lat, state.lng, lat, lng); if (d > RADAR_RANGE_M) return;
     const a = toRad(bearingDeg(state.lat, state.lng, lat, lng) - state.heading - 90), r = (d / RADAR_RANGE_M) * R;
     const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
     ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, size, 0, Math.PI * 2); ctx.fill();
-    if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.3; ctx.stroke(); }
+    if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = lineW; ctx.stroke(); }
   };
-  // 雷達上的副本據點與空投
+  // 雷達上的 5 色公園副本據點與空投
   getAllDungeonSites().forEach((s) => {
-    const col = s.isAirdrop ? (s.difficulty === "hard" ? "#ef4444" : "#f59e0b") : "#a855f7";
-    plot(s.lat, s.lng, col, 3.2, "#ffffff");
+    if (s.isAirdrop) {
+      plot(s.lat, s.lng, s.difficulty === "hard" ? SITE_COLORS.airdropHard : SITE_COLORS.airdropNormal, 3.2, "#ffffff");
+      return;
+    }
+    const v = getSiteVariant(s, now);
+    const st = getSiteStatus(s, state, now);
+    if (st.status === "cooldown") {
+      plot(s.lat, s.lng, SITE_COLORS.cooldown, 3.0, "#cbd5e1", 1.1);
+    } else if (st.status === "active") {
+      plot(s.lat, s.lng, v.color, 3.5, st.isMine ? SITE_COLORS.activeSelf : SITE_COLORS.active, 1.6);
+    } else {
+      const isHell = v.difficulty === "hell";
+      plot(s.lat, s.lng, v.color, isHell ? 3.8 : 3.2, v.strokeColor || "#ffffff", isHell ? 1.6 : 1.2);
+    }
   });
   state.medkits.forEach((m) => plot(m.lat, m.lng, "#34d399", 2.4));
   state.enemies.forEach((e) => {
@@ -1671,7 +1716,7 @@ function mainLoop(ts) {
     state.aiBoxes.forEach((b) => ctx.strokeRect(b.x * cw, b.y * ch, b.w * cw, b.h * ch)); ctx.restore();
   }
 
-  // 底部快捷按鈕：空投開箱 / 靠近據點進入
+  // 底部快捷按鈕：空投開箱 / 靠近 5 色據點進入
   const lootBtn = $("btn-open-airdrop");
   const nearBtn = $("btn-near-dungeon");
   if (lootBtn) {
@@ -1693,14 +1738,18 @@ function mainLoop(ts) {
         if (d <= maxD && (!nearest || d < nearest.dist)) nearest = { site: s, dist: d };
       }
       if (nearest) {
-        nearBtn.classList.remove("hidden");
-        nearBtn.classList.toggle("airdrop", Boolean(nearest.site.isAirdrop && nearest.site.difficulty !== "hard"));
-        nearBtn.classList.toggle("airdrop-hard", Boolean(nearest.site.isAirdrop && nearest.site.difficulty === "hard"));
-        nearBtn.classList.toggle("locked", acLock.locked);
-        nearBtn.textContent = `${nearest.site.icon} ${nearest.site.name} (${Math.round(nearest.dist)}m) · 點擊開啟`;
-        nearBtn.dataset.siteId = nearest.site.id;
-      } else { nearBtn.classList.add("hidden"); nearBtn.dataset.siteId = ""; }
-    } else { nearBtn.classList.add("hidden"); nearBtn.dataset.siteId = ""; }
+        const ns = nearest.site;
+        const v = getSiteVariant(ns, now);
+        const cls = ns.isAirdrop
+          ? (ns.difficulty === "hard" ? "airdrop-hard" : "airdrop")
+          : `v-${v.id}`;
+        nearBtn.className = `dungeon-near-btn ${cls}` + (acLock.locked ? " locked" : "");
+        nearBtn.textContent = ns.isAirdrop
+          ? `${ns.icon} ${ns.name} (${Math.round(nearest.dist)}m) · 點擊開啟`
+          : `${v.icon} ${ns.name} [${v.shortTag}] (${Math.round(nearest.dist)}m) · 開啟`;
+        nearBtn.dataset.siteId = ns.id;
+      } else { nearBtn.className = "dungeon-near-btn hidden"; nearBtn.dataset.siteId = ""; }
+    } else { nearBtn.className = "dungeon-near-btn hidden"; nearBtn.dataset.siteId = ""; }
   }
 
   let nearMed = null;
@@ -1923,11 +1972,10 @@ function updateHudDom() {
   $("rocket-wheel-panel")?.classList.toggle("hidden", !state.rocketEquipped);
   $("scope-overlay")?.classList.toggle("hidden", zoom <= 1);
   if ($("scope-label")) $("scope-label").textContent = `${zoom}x`;
-  $("shield-banner")?.classList.toggle("hidden", !state.shieldOn && !state.inDungeon);
+  // 副本中隱藏綠色保護橫幅，避免與 5 色副本橫幅重疊
+  $("shield-banner")?.classList.toggle("hidden", !state.shieldOn || state.inDungeon);
   if ($("shield-banner")) {
-    $("shield-banner").textContent = state.inDungeon
-      ? "🛡️ 副本 PvP 保護中 · 免疫真人傷害且無法攻擊真人"
-      : "🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭";
+    $("shield-banner").textContent = "🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭";
   }
   $("btn-riot")?.classList.toggle("active", state.riotActive);
   $("btn-fire")?.classList.toggle("locked", state.shieldOn || ac.locked);
@@ -1951,14 +1999,14 @@ function updateLiveTimers(now) {
   if (dgBar) {
     if (state.inDungeon && state.dungeon) {
       const dg = state.dungeon;
-      const mode = DUNGEON_MODES[dg.modeId];
-      const diffTxt = dg.difficulty === "hard" ? "困難" : "普通";
-      const remTxt = dg.lootReady ? "請靠近 5m 開箱" : `剩 ${state.dungeonEnemies.length} 怪`;
+      const v = dg.variant;
+      const vClass = dg.site?.isAirdrop ? "v-airdrop" : `v-${v.id}`;
+      const remTxt = dg.lootReady ? "靠近 5m 開箱" : `剩 ${state.dungeonEnemies.length} 怪`;
       if ($("dg-banner-text")) {
-        $("dg-banner-text").textContent = `${mode.icon} ${dg.site.name}（${diffTxt}）· 第 ${dg.wave}/${dg.maxWaves} 波 · ${remTxt}`;
+        $("dg-banner-text").textContent = `${v.icon} ${dg.site.name} [${v.shortTag}] · ${dg.wave}/${dg.maxWaves} 波 · ${remTxt}（PvP保護）`;
       }
-      dgBar.classList.remove("hidden");
-    } else dgBar.classList.add("hidden");
+      dgBar.className = `dungeon-banner ${vClass}`;
+    } else dgBar.className = "dungeon-banner hidden";
   }
 
   const ac = getActionLock(now);
@@ -2203,7 +2251,7 @@ async function logoutGame(kicked = false, reason = "") {
     return;
   }
   if (state.inDungeon && state.dungeon) {
-    await releaseSiteSlot(state.db, state.fb, state.dungeon.site, state, false, state.dungeon.prevCooldownUntil);
+    await releaseSiteSlot(state.db, state.fb, state.dungeon.site, state, false, state.dungeon.prevCooldownUntil, state.dungeon.difficulty);
     state.inDungeon = false;
     state.dungeon = null;
     state.dungeonEnemies = [];
@@ -2252,19 +2300,21 @@ function bindUiEvents() {
   on("btn-open-airdrop", "click", openAirdropChest);
   on("btn-dungeon-exit", "click", () => {
     if (!state.inDungeon) return;
-    failDungeonRun("🏳️ 已撤退離開副本（不進入 2 小時冷卻）");
+    failDungeonRun("🏳️ 已撤退離開副本（不進入冷卻）");
   });
-  on("btn-dg-mode-tower", "click", () => { state.dgChoiceMode = "tower"; updateDungeonChoiceButtons(); renderDungeonRewardPreview(); });
-  on("btn-dg-mode-boss", "click", () => { state.dgChoiceMode = "boss"; updateDungeonChoiceButtons(); renderDungeonRewardPreview(); });
-  on("btn-dg-diff-normal", "click", () => { state.dgChoiceDiff = "normal"; updateDungeonChoiceButtons(); renderDungeonRewardPreview(); });
-  on("btn-dg-diff-hard", "click", () => { state.dgChoiceDiff = "hard"; updateDungeonChoiceButtons(); renderDungeonRewardPreview(); });
   on("btn-dg-start", "click", () => startDungeonRun(false));
   on("btn-dg-start-key", "click", () => startDungeonRun(true));
 
   on("chk-dg-test", "change", (e) => {
     setTestSiteEnabled(e.target.checked, state.lat, state.lng, state.heading);
+    syncDungeonMapMarkers();
     if ($("set-dg-status")) $("set-dg-status").textContent = getDungeonStats().osmStatus;
     if (e.target.checked) showToast("🧪 已在眼前 15m 生成測試公園據點");
+  });
+  on("sel-dg-test-variant", "change", (e) => {
+    setTestSiteVariant(e.target.value);
+    syncDungeonMapMarkers();
+    showToast(`🎛️ 測試據點已切換為「${e.target.selectedOptions?.[0]?.text || e.target.value}」`, 1600);
   });
   on("btn-dg-rescan", "click", async () => {
     showToast("🌲 正在掃描附近公園與園區…", 1400);
@@ -2316,7 +2366,8 @@ function bindUiEvents() {
   on("btn-settings", "click", () => {
     const ac = getAntiCheatStats();
     const dg = getDungeonStats();
-    if ($("set-dg-status")) $("set-dg-status").textContent = dg.osmStatus;
+    if ($("set-dg-status")) $("set-dg-status").textContent = `${dg.osmStatus} · 輪替剩 ${fmtDuration(dg.nextRotationMs)}`;
+    if ($("sel-dg-test-variant")) $("sel-dg-test-variant").value = getTestSiteVariant();
     if ($("set-ac-speed")) $("set-ac-speed").textContent = `${ac.speedKmh} km/h${ac.isDriving ? " (行車鎖槍)" : ""}`;
     if ($("set-ac-status")) $("set-ac-status").textContent = `違規 ${ac.strikes}/${ac.maxStrikes} · 累計 ${state.cheatFlags} · 攔截異常 ${ac.droppedHits}`;
     if ($("set-ac-clock")) $("set-ac-clock").textContent = ac.timeCalibrated ? `已校正（偏差 ${ac.offsetSec}s）` : "尚未取得";
@@ -2404,7 +2455,7 @@ try {
     now: serverNow,
     distMeters,
     offsetLatLng,
-    fmtMMSS,
+    fmtMMSS: fmtDuration,
     showToast,
     onSitesUpdated: () => syncDungeonMapMarkers(),
   });
