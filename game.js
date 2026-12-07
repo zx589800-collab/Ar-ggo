@@ -1,10 +1,10 @@
 // ==========================================================
-// GLOBAL AR HUNT v8.3 3D
-// 防作弊模組 (anticheat.js) + 雙幣商店 (shop.js) + 戰術地圖 (map.js)
+// GLOBAL AR HUNT v8.4 3D
+// 組隊系統 (party.js) + 防作弊 (anticheat.js) + 雙幣商店 (shop.js) + 戰術地圖 (map.js)
 // ==========================================================
 import {
   initTacMap, openTacMap, closeTacMap, isTacMapOpen, updateTacMap, showMapAlert,
-} from "./map.js?v=8.1";
+} from "./map.js?v=8.4";
 
 import {
   STARTER_COINS, MEDKIT_COIN_REWARD, MEDKIT_COIN_DAILY_MAX, KILL_COIN_REWARD,
@@ -19,6 +19,12 @@ import {
   getAntiCheatStats,
 } from "./anticheat.js?v=8.3";
 
+import {
+  PARTY_COLORS, readPartyInputs, buildPartyKey, validatePartyJoin,
+  isAllyPlayer, isAllyUid, getOnlineAllies, calcKillCoinSplit,
+  initPartyUi, updatePartyHud,
+} from "./party.js?v=8.4";
+
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
   authDomain: "ar-ggo.firebaseapp.com",
@@ -28,7 +34,7 @@ const FIREBASE_CONFIG = {
   appId: "1:706225586807:web:af7f6e44acd6e60a8afc72",
 };
 
-const VERSION = "v8.3 3D";
+const VERSION = "v8.4 3D";
 const RADAR_RANGE_M = 300;
 const RESPAWN_MS = 5 * 60 * 1000;
 const SHIELD_HIT_LOCK_MS = 3 * 60 * 1000;
@@ -99,6 +105,8 @@ const savedStyle = localStorage.getItem(SOUND_STYLE_KEY);
 const state = {
   inGame: false, mockPassed: false, fbReady: false, fb: null, db: null, auth: null,
   uid: null, sessionId: generateSessionId(), isGoogle: false, codename: "獵鷹-01",
+  // 組隊狀態（僅能於登入時決定，遊戲中鎖定）
+  partyCode: "", partyPass: "", partyKey: "",
   hp: 100, kills: 0, deaths: 0, points: 0, coins: 0, starterClaimed: false, cheatFlags: 0,
   inv: createDefaultInv(), itemCdUntil: createDefaultCd(), activeBuff: null, daily: null, supplyOpen: false,
   rockets: 0, revives: 0, floor: 1, deadUntil: 0,
@@ -112,7 +120,7 @@ const state = {
   lat: 23.9769, lng: 121.6044, accuracy: 999, hasGps: false, lastGpsSample: null,
   heading: 0, pitch: 0, compassOffset: Number(localStorage.getItem("ar_compass_offset") || 0),
   sensorSrc: "待啟動", hasAbsOrient: false, sensorsBound: false,
-  enemies: new Map(), targetsEnabled: false, targets: [], medkits: [],
+  enemies: new Map(), dungeonEnemies: [], targetsEnabled: false, targets: [], medkits: [],
   flyingGrenades: [], flyingRockets: [], explosions: [], smokes: [], tracers: [],
   flashAlpha: 0, hurtAlpha: 0, smokeFogAlpha: 0,
   lastSyncMs: 0, lastSyncLat: null, lastSyncLng: null,
@@ -497,7 +505,7 @@ async function startSensorsAndCamera() {
   }
 }
 
-// ── 4. 雲端同步 ──
+// ── 4. 雲端同步（含 partyCode / partyKey） ──
 async function syncSelf(force = false, includeServerClock = false) {
   if (!state.inGame || !state.db || !state.uid) return;
   if (!force && document.hidden) { state.stats.skipped++; return; }
@@ -513,6 +521,7 @@ async function syncSelf(force = false, includeServerClock = false) {
   const { doc, setDoc, serverTimestamp } = state.fb;
   const payload = {
     uid: state.uid, sessionId: state.sessionId, codename: state.codename,
+    partyCode: state.partyCode || "", partyKey: state.partyKey || "",
     lat: state.lat, lng: state.lng, accuracy: Math.round(state.accuracy), floor: state.floor,
     hp: state.hp, kills: state.kills, deaths: state.deaths, points: state.points,
     coins: state.coins, starterClaimed: state.starterClaimed, cheatFlags: state.cheatFlags,
@@ -551,6 +560,7 @@ function attachListeners() {
       const prev = state.enemies.get(d.uid);
       state.enemies.set(d.uid, { ...d, dispLat: prev ? prev.dispLat : d.lat, dispLng: prev ? prev.dispLng : d.lng });
     });
+    updatePartyHud(state, ACTIVE_WINDOW_MS, now);
   }, () => {}));
 
   const inboxRef = collection(state.db, "players", state.uid, "inbox");
@@ -593,26 +603,70 @@ async function sendHitDoc(targetUid, dmg, weaponName) {
   try {
     const { collection, addDoc } = state.fb;
     await addDoc(collection(state.db, "players", targetUid, "inbox"), {
-      from: state.uid, fromName: state.codename, dmg: Math.round(clamp(dmg, 0, 350)), weaponName, ts: serverNow(),
+      from: state.uid,
+      fromName: state.codename,
+      partyKey: state.partyKey || "",
+      dmg: Math.round(clamp(dmg, 0, 350)),
+      weaponName,
+      ts: serverNow(),
     });
   } catch (_) {}
 }
 async function broadcastEvent(payload) {
   try {
     const { collection, addDoc } = state.fb;
-    await addDoc(collection(state.db, "events"), { ...payload, from: state.uid, fromName: state.codename, ts: serverNow() });
+    await addDoc(collection(state.db, "events"), {
+      ...payload,
+      from: state.uid,
+      fromName: state.codename,
+      partyKey: state.partyKey || "",
+      ts: serverNow(),
+    });
   } catch (_) {}
 }
 
 function applyIncomingHit(hit) {
   const now = serverNow();
+
+  // 1) 擊殺確認：積分歸擊殺者，遊戲幣依當前在線隊伍人數平分（四捨五入）
   if (hit.weaponName === "__KILL_CONFIRM__") {
-    state.kills += 1; state.points += 1; state.coins += KILL_COIN_REWARD;
+    state.kills += 1;
+    state.points += 1;
+    const allies = getOnlineAllies(state, ACTIVE_WINDOW_MS, now);
+    const teamCount = 1 + allies.length;
+    const share = calcKillCoinSplit(KILL_COIN_REWARD, teamCount);
+    state.coins += share;
+    allies.forEach((a) => {
+      if (share > 0) sendHitDoc(a.uid, share, "__PARTY_COIN__");
+    });
+
     state.shieldOn = false;
     state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_KILL_LOCK_MS);
-    showToast(`🎯 擊殺確認！積分 +1 · 🪙 +${KILL_COIN_REWARD} 幣`, 2600);
+    const splitMsg = allies.length > 0
+      ? `🎯 擊殺確認！積分 +1 · 🪙 +${share} 幣（${teamCount}人平分）`
+      : `🎯 擊殺確認！積分 +1 · 🪙 +${share} 幣`;
+    showToast(splitMsg, 2600);
     updateHudDom(); syncSelf(true); return;
   }
+
+  // 2) 隊友擊殺遊戲幣平分
+  if (hit.weaponName === "__PARTY_COIN__") {
+    if (!state.partyKey) return;
+    const fromAlly = (hit.partyKey && hit.partyKey === state.partyKey) || isAllyUid(hit.from, state);
+    if (!fromAlly) return;
+    const share = clamp(Math.round(Number(hit.dmg || 0)), 0, KILL_COIN_REWARD);
+    if (share <= 0) return;
+    state.coins += share;
+    showToast(`🪙 隊友 ${hit.fromName || "隊員"} 擊殺平分 +${share} 遊戲幣`, 2400);
+    updateHudDom(); syncSelf(true); return;
+  }
+
+  // 3) 友軍傷害免疫（槍枝 / 火箭皆免傷，自己火箭誤傷除外）
+  if (!hit.isSelf && state.partyKey) {
+    const fromAlly = (hit.partyKey && hit.partyKey === state.partyKey) || isAllyUid(hit.from, state);
+    if (fromAlly) return;
+  }
+
   if (now < state.deadUntil) return;
   if (state.shieldOn) { showToast(`🛡️ 保護裝置抵擋了 ${hit.fromName || "敵人"} 的攻擊`); return; }
   let dmg = Number(hit.dmg || 0);
@@ -645,7 +699,7 @@ function applyIncomingHit(hit) {
   updateHudDom(); syncSelf(true);
 }
 
-// ── 5. 投擲物與火箭 ──
+// ── 5. 投擲物與火箭（隊友火箭免傷；閃光彈統一黃色且全場通用） ──
 function throwGrenade(type) {
   const now = serverNow();
   const ac = getActionLock(now);
@@ -679,7 +733,7 @@ function launchEquippedRocket() {
   const dest = offsetLatLng(state.lat, state.lng, dist, state.heading);
   const detonateAt = now + (dist <= 2 ? 120 : clamp(Math.round((dist / 180) * 1000), 180, 950));
   playGunSound("rocket_launch");
-  state.flyingRockets.push({ from: state.uid, fromName: state.codename, fromLat: state.lat, fromLng: state.lng, lat: dest.lat, lng: dest.lng, startMs: now, detonateAt, mine: true });
+  state.flyingRockets.push({ from: state.uid, fromName: state.codename, partyKey: state.partyKey || "", fromLat: state.lat, fromLng: state.lng, lat: dest.lat, lng: dest.lng, startMs: now, detonateAt, mine: true, fromAlly: false });
   showToast(dist <= ROCKET_BLAST_M ? `⚠️ 火箭近距發射 (${dist}m)！` : `🚀 火箭發射！目標 ${dist}m`, 1100);
   broadcastEvent({ type: "rocket", lat: dest.lat, lng: dest.lng, fromLat: state.lat, fromLng: state.lng, detonateAt });
   if (state.rockets <= 0) state.rocketEquipped = false;
@@ -693,21 +747,42 @@ function detonateRocket(rk) {
   if (rk.mine && state.targetsEnabled) {
     state.targets.forEach((t) => { const td = distMeters(rk.lat, rk.lng, t.lat, t.lng); if (td <= ROCKET_BLAST_M) damageTestTarget(t, calcRocketDamage(td)); });
   }
+  // 隊友火箭免傷（自己的火箭仍會自傷）
+  const isAllyRocket = !rk.mine && Boolean(
+    rk.fromAlly || (state.partyKey && rk.partyKey && rk.partyKey === state.partyKey) || isAllyUid(rk.from, state)
+  );
+  if (isAllyRocket) return;
+
   if (d <= ROCKET_BLAST_M) {
-    applyIncomingHit({ from: rk.from, fromName: rk.mine ? "自己（火箭誤傷）" : (rk.fromName || "敵人"), dmg: calcRocketDamage(d), weaponName: "火箭彈", isSelf: rk.mine });
+    applyIncomingHit({
+      from: rk.from,
+      fromName: rk.mine ? "自己（火箭誤傷）" : (rk.fromName || "敵人"),
+      partyKey: rk.partyKey || "",
+      dmg: calcRocketDamage(d),
+      weaponName: "火箭彈",
+      isSelf: rk.mine,
+    });
   }
 }
 function handleRemoteEvent(ev) {
   const now = serverNow();
   if (ev.type === "rocket") {
     const detAt = ev.detonateAt || now;
+    const fromAlly = Boolean(
+      (state.partyKey && ev.partyKey && ev.partyKey === state.partyKey) || isAllyUid(ev.from, state)
+    );
     if (detAt > now) {
-      state.flyingRockets.push({ from: ev.from, fromName: ev.fromName, fromLat: ev.fromLat || ev.lat, fromLng: ev.fromLng || ev.lng, lat: ev.lat, lng: ev.lng, startMs: ev.ts || now, detonateAt: detAt, mine: false });
-      if (distMeters(state.lat, state.lng, ev.lat, ev.lng) <= ROCKET_BLAST_M + 8) {
+      state.flyingRockets.push({
+        from: ev.from, fromName: ev.fromName, partyKey: ev.partyKey || "",
+        fromLat: ev.fromLat || ev.lat, fromLng: ev.fromLng || ev.lng,
+        lat: ev.lat, lng: ev.lng, startMs: ev.ts || now, detonateAt: detAt,
+        mine: false, fromAlly,
+      });
+      if (!fromAlly && distMeters(state.lat, state.lng, ev.lat, ev.lng) <= ROCKET_BLAST_M + 8) {
         showToast("⚠️ 火箭彈來襲！快閃避！", 900); showMapAlert("⚠️ 火箭彈來襲！點此返回戰場閃避！");
       }
     } else {
-      detonateRocket({ from: ev.from, fromName: ev.fromName, lat: ev.lat, lng: ev.lng, mine: false });
+      detonateRocket({ from: ev.from, fromName: ev.fromName, partyKey: ev.partyKey || "", lat: ev.lat, lng: ev.lng, mine: false, fromAlly });
     }
     return;
   }
@@ -734,7 +809,7 @@ function detonateGrenade(g) {
   }
 }
 
-// ── 6. 槍械與射擊 ──
+// ── 6. 槍械與射擊（隊友槍枝免傷） ──
 function selectWeapon(idx) {
   if (state.riotActive && idx !== 0) { showToast("🛡️ 舉盾時僅限使用手槍"); return; }
   state.rocketEquipped = false; state.weaponIdx = idx; state.scopeIdx = 0; state.reloadingUntil = 0;
@@ -789,18 +864,24 @@ function tryFireShot() {
   for (const t of getProjectedTargets(cw, ch, zoom)) {
     if (t.dist > w.range || t.dead) continue;
     if (Math.abs(impactX - t.sx) <= Math.max(t.w, 16) / 2 && Math.abs(impactY - t.sy) <= Math.max(t.h, 22) / 2) {
+      if (t.isAlly) {
+        hitColor = PARTY_COLORS.ally;
+        hitLabel = "隊友免傷";
+        break;
+      }
       const dmg = Math.round(w.minDmg + (w.maxDmg - w.minDmg) * (1 - clamp(t.dist / w.range, 0, 1)));
       if (t.isTest) {
         const res = damageTestTarget(t.raw, dmg);
-        hitColor = res.shielded ? "#38bdf8" : "#ff4d5e";
+        hitColor = res.shielded ? PARTY_COLORS.shield : PARTY_COLORS.enemy;
         hitLabel = res.shielded ? `🛡️ -${dmg}` : `-${dmg}`;
       } else if (t.raw.shieldOn) {
-        hitColor = "#38bdf8"; hitLabel = "IMMUNE";
+        hitColor = PARTY_COLORS.shield; hitLabel = "🛡️ 免疫";
       } else {
-        hitColor = t.raw.riotActive && (t.raw.riotHp || 0) > 0 ? "#38bdf8" : "#ff4d5e";
-        hitLabel = `-${dmg}`;
+        const shielded = Boolean(t.raw.riotActive && (t.raw.riotHp || 0) > 0);
+        hitColor = shielded ? PARTY_COLORS.shield : PARTY_COLORS.enemy;
+        hitLabel = shielded ? `🛡️ -${dmg}` : `-${dmg}`;
         state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_HIT_LOCK_MS);
-        const lethal = (t.raw.hp || 100) <= dmg && !(t.raw.riotActive && (t.raw.riotHp || 0) > 0);
+        const lethal = (t.raw.hp || 100) <= dmg && !shielded;
         queueHitToEnemy(t.raw.uid, dmg, w.name, w.auto, lethal);
       }
       playTone("hit"); break;
@@ -919,7 +1000,7 @@ async function stepAiDetect(now) {
   } catch (_) {}
 }
 
-// ── 10. AR 投影與主迴圈 ──
+// ── 10. AR 投影與主迴圈（隊友藍 / 敵人紅 / 護盾綠 / 預留副本黑） ──
 function projectGeo(lat, lng, floorDiff, cw, ch, zoom) {
   const dist = distMeters(state.lat, state.lng, lat, lng);
   const dH = diffDeg(bearingDeg(state.lat, state.lng, lat, lng), state.heading);
@@ -929,11 +1010,13 @@ function projectGeo(lat, lng, floorDiff, cw, ch, zoom) {
 function getProjectedTargets(cw, ch, zoom) {
   const list = [], now = serverNow(), sizeBoost = getActiveAdrenaline(state, now) === "adrA" ? 1.3 : 1;
   const pushOne = (raw, isTest) => {
+    const isAlly = !isTest && isAllyPlayer(raw, state);
     const p = projectGeo(isTest ? raw.lat : (raw.dispLat ?? raw.lat), isTest ? raw.lng : (raw.dispLng ?? raw.lng), (raw.floor || 1) - state.floor, cw, ch, zoom);
     if (!p.visible) return;
     const scale = clamp(14 / Math.max(p.dist, 2), 0.14, 1) * Math.min(zoom, 2.2);
     let w = clamp(76 * scale, 11, 76), h = clamp(102 * scale, 15, 102), sx = p.sx, sy = p.sy, aiSnapped = false;
-    if (state.aiEnabled && state.aiBoxes.length && p.dist <= 55 * Math.sqrt(zoom) && Math.abs(p.dH) <= 24) {
+    // AI 磁吸自動略過隊友
+    if (!isAlly && state.aiEnabled && state.aiBoxes.length && p.dist <= 55 * Math.sqrt(zoom) && Math.abs(p.dH) <= 24) {
       let best = null, bestDist = 160;
       for (const b of state.aiBoxes) {
         const bx = (b.x + b.w / 2) * cw, by = (b.y + b.h * 0.38) * ch, dd = Math.hypot(bx - p.sx, by - p.sy);
@@ -941,7 +1024,8 @@ function getProjectedTargets(cw, ch, zoom) {
       }
       if (best) { sx = best.bx; sy = best.by; w = clamp(best.bw * 0.72, 16, 86); h = clamp(best.bh * 0.75, 22, 114); aiSnapped = true; }
     }
-    list.push({ raw, isTest, ...p, sx, sy, w: w * sizeBoost, h: h * sizeBoost, aiSnapped, dead: !isTest && (raw.deadUntil || 0) > now });
+    const mult = isAlly ? 1 : sizeBoost;
+    list.push({ raw, isTest, isAlly, ...p, sx, sy, w: w * mult, h: h * mult, aiSnapped, dead: !isTest && (raw.deadUntil || 0) > now });
   };
   state.enemies.forEach((e) => pushOne(e, false));
   if (state.targetsEnabled) state.targets.forEach((t) => pushOne(t, true));
@@ -966,16 +1050,37 @@ function drawRadar(now) {
     ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(cx, ry, blastR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, ry); ctx.stroke(); ctx.restore();
   }
-  const plot = (lat, lng, color, size) => {
+  const plot = (lat, lng, color, size, strokeCol = null) => {
     const d = distMeters(state.lat, state.lng, lat, lng); if (d > RADAR_RANGE_M) return;
     const a = toRad(bearingDeg(state.lat, state.lng, lat, lng) - state.heading - 90), r = (d / RADAR_RANGE_M) * R;
-    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, size, 0, Math.PI * 2); ctx.fill();
+    const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, size, 0, Math.PI * 2); ctx.fill();
+    if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.3; ctx.stroke(); }
   };
-  state.medkits.forEach((m) => plot(m.lat, m.lng, "#34d399", 2.5));
-  state.enemies.forEach((e) => plot(e.dispLat ?? e.lat, e.dispLng ?? e.lng, e.shieldOn ? "#38bdf8" : "#ff4d5e", 3.5));
-  if (state.targetsEnabled) state.targets.forEach((t) => plot(t.lat, t.lng, "#f59e0b", 3));
+  state.medkits.forEach((m) => plot(m.lat, m.lng, "#34d399", 2.4));
+  state.enemies.forEach((e) => {
+    if ((e.deadUntil || 0) > now) return;
+    const lat = e.dispLat ?? e.lat, lng = e.dispLng ?? e.lng;
+    const ally = isAllyPlayer(e, state);
+    const shielded = Boolean(e.shieldOn || (e.riotActive && (e.riotHp || 0) > 0));
+    if (ally) plot(lat, lng, PARTY_COLORS.ally, 3.8, shielded ? PARTY_COLORS.shield : "#ffffff");
+    else plot(lat, lng, shielded ? PARTY_COLORS.shield : PARTY_COLORS.enemy, 3.5, shielded ? PARTY_COLORS.enemy : null);
+  });
+  // 預留副本敵人（黑底白框）
+  if (Array.isArray(state.dungeonEnemies)) {
+    state.dungeonEnemies.forEach((mob) => {
+      if ((mob.hp ?? 1) <= 0) return;
+      plot(mob.lat, mob.lng, PARTY_COLORS.dungeon, mob.isBoss ? 4.4 : 3.2, "#ffffff");
+    });
+  }
+  if (state.targetsEnabled) {
+    state.targets.forEach((t) => {
+      const sh = Boolean(t.riotActive && (t.riotHp || 0) > 0);
+      plot(t.lat, t.lng, sh ? PARTY_COLORS.shield : "#f59e0b", 3);
+    });
+  }
   if (Math.floor(now / 150) % 2 === 0) {
-    state.flyingGrenades.forEach((g) => plot(g.lat, g.lng, g.type === "flash" ? "#fef08a" : "#cbd5e1", 3.5));
+    state.flyingGrenades.forEach((g) => plot(g.lat, g.lng, g.type === "flash" ? PARTY_COLORS.flash : "#cbd5e1", 3.5));
     state.flyingRockets.forEach((rk) => plot(rk.lat, rk.lng, "#fb923c", 4));
   }
   ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
@@ -1057,41 +1162,79 @@ function mainLoop(ts) {
     } else pickBtn.classList.add("hidden");
   }
 
+  // 繪製隊友（藍）、敵人（紅）與護盾（綠）
   const adrAOn = getActiveAdrenaline(state, now) === "adrA";
   getProjectedTargets(cw, ch, zoom).forEach((t) => {
     if (t.dead) return;
-    const hasShield = t.raw.shieldOn || (t.raw.riotActive && (t.raw.riotHp || 0) > 0);
-    const col = t.aiSnapped ? "#2ef2b8" : (hasShield ? "#38bdf8" : "#ff4d5e");
+    const hasShield = Boolean(t.raw.shieldOn || (t.raw.riotActive && (t.raw.riotHp || 0) > 0));
+    const col = t.isAlly
+      ? PARTY_COLORS.ally
+      : (hasShield ? PARTY_COLORS.shield : (t.aiSnapped ? "#2ef2b8" : PARTY_COLORS.enemy));
     const x = t.sx - t.w / 2, y = t.sy - t.h / 2, cLen = Math.max(5, Math.min(14, t.w * 0.28));
-    ctx.strokeStyle = col; ctx.lineWidth = (t.aiSnapped || adrAOn) ? 2.2 : 1.6;
+    ctx.strokeStyle = col; ctx.lineWidth = (t.aiSnapped || (!t.isAlly && adrAOn) || t.isAlly) ? 2.2 : 1.6;
     ctx.beginPath();
     ctx.moveTo(x, y + cLen); ctx.lineTo(x, y); ctx.lineTo(x + cLen, y);
     ctx.moveTo(x + t.w - cLen, y); ctx.lineTo(x + t.w, y); ctx.lineTo(x + t.w, y + cLen);
     ctx.moveTo(x, y + t.h - cLen); ctx.lineTo(x, y + t.h); ctx.lineTo(x + cLen, y + t.h);
     ctx.moveTo(x + t.w - cLen, y + t.h); ctx.lineTo(x + t.w, y + t.h); ctx.lineTo(x + t.w, y + t.h - cLen);
     ctx.stroke();
-    if (t.aiSnapped) { ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeRect(x - 2, y - 2, t.w + 4, t.h + 4); ctx.restore(); }
+
+    if (t.isAlly && hasShield) {
+      ctx.save(); ctx.strokeStyle = PARTY_COLORS.shield; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x - 3, y - 3, t.w + 6, t.h + 6); ctx.restore();
+    } else if (t.aiSnapped) {
+      ctx.save(); ctx.strokeStyle = "#2ef2b8"; ctx.setLineDash([3, 3]);
+      ctx.strokeRect(x - 2, y - 2, t.w + 4, t.h + 4); ctx.restore();
+    }
+
     const bw = Math.max(28, t.w);
     ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(t.sx - bw / 2, y - 7, bw, 4);
-    ctx.fillStyle = "#ff4d5e"; ctx.fillRect(t.sx - bw / 2, y - 7, bw * clamp((t.raw.hp ?? 100) / 100, 0, 1), 4);
-    if (t.raw.riotActive && (t.raw.riotHp || 0) > 0) { ctx.fillStyle = "#38bdf8"; ctx.fillRect(t.sx - bw / 2, y - 11, bw * clamp(t.raw.riotHp / RIOT_MAX_HP, 0, 1), 3); }
-    ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff";
-    ctx.fillText(`${t.aiSnapped ? "🤖 " : ""}${t.raw.codename || "敵人"} [${t.raw.floor || 1}F]`, t.sx, y - 14);
+    ctx.fillStyle = t.isAlly ? PARTY_COLORS.ally : PARTY_COLORS.enemy;
+    ctx.fillRect(t.sx - bw / 2, y - 7, bw * clamp((t.raw.hp ?? 100) / 100, 0, 1), 4);
+    if (t.raw.riotActive && (t.raw.riotHp || 0) > 0) {
+      ctx.fillStyle = PARTY_COLORS.shield;
+      ctx.fillRect(t.sx - bw / 2, y - 11, bw * clamp(t.raw.riotHp / RIOT_MAX_HP, 0, 1), 3);
+    }
+    ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = t.isAlly ? "#e0f2fe" : "#fff";
+    const prefix = t.isAlly ? "[隊] " : (t.aiSnapped ? "🤖 " : "");
+    const shMark = hasShield ? " 🛡️" : "";
+    ctx.fillText(`${prefix}${t.raw.codename || (t.isAlly ? "隊友" : "敵人")} [${t.raw.floor || 1}F]${shMark}`, t.sx, y - 14);
     const accTag = !t.isTest && (t.raw.accuracy || 0) >= 18 ? ` (±${Math.round(t.raw.accuracy)}m)` : "";
     ctx.fillStyle = col; ctx.fillText(`${Math.round(t.dist)}m${accTag}`, t.sx, y + t.h + 12);
   });
 
+  // 預留未來副本敵人 AR 投影（黑色主體＋白色外框）
+  if (Array.isArray(state.dungeonEnemies)) {
+    state.dungeonEnemies.forEach((mob) => {
+      if ((mob.hp ?? 1) <= 0) return;
+      const p = projectGeo(mob.lat, mob.lng, (mob.floor || state.floor) - state.floor, cw, ch, zoom);
+      if (!p.visible) return;
+      const sc = clamp(14 / Math.max(p.dist, 2), 0.16, 1) * Math.min(zoom, 2.2) * (mob.isBoss ? 1.35 : 1);
+      const w = clamp(76 * sc, 14, 110), h = clamp(96 * sc, 18, 130);
+      const x = p.sx - w / 2, y = p.sy - h / 2;
+      ctx.save();
+      ctx.fillStyle = "rgba(10, 10, 10, 0.72)"; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(mob.name || "副本敵人", p.sx, y - 6);
+      ctx.fillText(`${Math.round(p.dist)}m`, p.sx, y + h + 12);
+      ctx.restore();
+    });
+  }
+
+  // 飛行中手榴彈（閃光彈統一黃色）
   state.flyingGrenades.forEach((g) => {
     const prog = clamp((now - g.startMs) / Math.max(1, g.detonateAt - g.startMs), 0, 1);
     const pCur = projectGeo(g.fromLat + (g.lat - g.fromLat) * prog, g.fromLng + (g.lng - g.fromLng) * prog, Math.sin(prog * Math.PI) * 1.6, cw, ch, zoom);
     const pEnd = projectGeo(g.lat, g.lng, 0, cw, ch, zoom);
     if (pEnd.visible) {
-      ctx.save(); ctx.strokeStyle = g.type === "flash" ? "#fde047" : "#cbd5e1"; ctx.setLineDash([4, 3]);
+      ctx.save(); ctx.strokeStyle = g.type === "flash" ? PARTY_COLORS.flash : "#cbd5e1"; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.arc(pEnd.sx, pEnd.sy, 16, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-      ctx.fillStyle = "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+      ctx.fillStyle = g.type === "flash" ? PARTY_COLORS.flash : "#fff"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
       ctx.fillText(`${g.type === "flash" ? "⚡" : "💨"} ${((g.detonateAt - now) / 1000).toFixed(1)}s`, pEnd.sx, pEnd.sy - 20);
     }
-    if (pCur.visible) { ctx.fillStyle = g.type === "flash" ? "#fef08a" : "#e2e8f0"; ctx.beginPath(); ctx.arc(pCur.sx, pCur.sy, 5, 0, Math.PI * 2); ctx.fill(); }
+    if (pCur.visible) { ctx.fillStyle = g.type === "flash" ? PARTY_COLORS.flash : "#e2e8f0"; ctx.beginPath(); ctx.arc(pCur.sx, pCur.sy, 5, 0, Math.PI * 2); ctx.fill(); }
   });
   state.flyingRockets.forEach((rk) => {
     const prog = clamp((now - rk.startMs) / Math.max(1, rk.detonateAt - rk.startMs), 0, 1), tp = Math.max(0, prog - 0.14);
@@ -1183,6 +1326,7 @@ function updateWeaponStrip() {
   });
 }
 function updateHudDom() {
+  const now = serverNow();
   if ($("player-name")) $("player-name").textContent = state.codename;
   if ($("stat-kills")) $("stat-kills").textContent = state.kills;
   if ($("stat-deaths")) $("stat-deaths").textContent = state.deaths;
@@ -1192,7 +1336,7 @@ function updateHudDom() {
   if ($("hud-floor")) $("hud-floor").textContent = `${state.floor}F`;
 
   const w = WEAPONS[state.weaponIdx], zoom = currentZoom();
-  const ac = getActionLock(serverNow());
+  const ac = getActionLock(now);
   if ($("btn-scope")) $("btn-scope").textContent = `🔍 ${zoom}x`;
   if ($("fire-title")) $("fire-title").textContent = state.rocketEquipped ? "LAUNCH" : "FIRE";
   if ($("fire-sub")) {
@@ -1216,6 +1360,7 @@ function updateHudDom() {
     rkBtn.textContent = state.rocketEquipped ? `🚀 裝備中 ${state.rockets}` : `🚀 火箭 ${state.rockets}`;
   }
   if ($("btn-use-revive")) $("btn-use-revive").textContent = `🎟️ 使用立即復活卷 (${state.revives})`;
+  updatePartyHud(state, ACTIVE_WINDOW_MS, now);
 }
 function updateLiveTimers(now) {
   if ($("hud-gps")) $("hud-gps").textContent = state.hasGps ? `GPS ±${Math.round(state.accuracy)}m` : "GPS --";
@@ -1290,7 +1435,7 @@ function renderArmory() {
     el.appendChild(row);
   });
   const rkRow = document.createElement("div"); rkRow.className = "armory-row";
-  rkRow.innerHTML = `<div><b>🚀 火箭筒</b>（0～300m 滾輪測距）<div class="muted">爆傷半徑 15m · 傷害 35～90（過近會誤傷自己）</div></div><div class="armory-actions"><button type="button" class="btn-mini js-test-rk">🔊 試聽</button></div>`;
+  rkRow.innerHTML = `<div><b>🚀 火箭筒</b>（0～300m 滾輪測距）<div class="muted">爆傷半徑 15m · 傷害 35～90（隊友免傷，會誤傷自己）</div></div><div class="armory-actions"><button type="button" class="btn-mini js-test-rk">🔊 試聽</button></div>`;
   rkRow.querySelector(".js-test-rk")?.addEventListener("click", () => { playGunSound("rocket_launch"); setTimeout(() => playGunSound("rocket_boom"), 420); });
   el.appendChild(rkRow);
 }
@@ -1324,25 +1469,51 @@ function openFaceCalib() {
   list.innerHTML = "";
   cands.forEach((t) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "btn-secondary small-btn";
-    b.textContent = `${t.codename || "敵人"} (${Math.round(distMeters(state.lat, state.lng, t.lat, t.lng))}m)`;
+    const allyTag = isAllyPlayer(t, state) ? "[隊] " : "";
+    b.textContent = `${allyTag}${t.codename || "玩家"} (${Math.round(distMeters(state.lat, state.lng, t.lat, t.lng))}m)`;
     b.addEventListener("click", () => applyTo(t)); list.appendChild(b);
   });
   openModal("modal-calib");
 }
 
-// ── 12. 登入 / 登出 ──
+// ── 12. 登入 / 登出（含組隊密碼與 6 人上限驗證） ──
 async function enterBattle(useGoogle) {
   if (!state.fbReady || !state.mockPassed) return;
-  clearBootError(); ensureAudio();
+  clearBootError();
+
+  // 先檢查隊號／密碼格式（不耗額度）
+  const pInput = readPartyInputs();
+  if (!pInput.ok) { reportBootError(pInput.error); return; }
+
+  ensureAudio();
   state.codename = ($("input-codename")?.value || "").trim() || `獵鷹-${Math.floor(10 + Math.random() * 89)}`;
   try {
     const cred = useGoogle
       ? await state.fb.signInWithPopup(state.auth, new state.fb.GoogleAuthProvider())
       : await state.fb.signInAnonymously(state.auth);
+    const uid = cred.user.uid;
+    const now = serverNow();
+
+    // 若有輸入隊號：計算雜湊並驗證密碼與 6 人上限
+    let partyKey = "";
+    let joinedCount = 1;
+    if (pInput.partyCode) {
+      partyKey = await buildPartyKey(pInput.partyCode, pInput.partyPass);
+      const check = await validatePartyJoin(state.db, state.fb, uid, pInput.partyCode, partyKey, ACTIVE_WINDOW_MS, now);
+      if (!check.ok) {
+        reportBootError(check.error);
+        return;
+      }
+      joinedCount = check.currentCount;
+    }
+
     state.isGoogle = useGoogle;
-    state.uid = cred.user.uid;
+    state.uid = uid;
     state.sessionId = generateSessionId();
-    state.loginTs = serverNow();
+    state.loginTs = now;
+    state.partyCode = pInput.partyCode;
+    state.partyPass = pInput.partyPass;
+    state.partyKey = partyKey;
 
     Object.assign(state, {
       kills: 0, deaths: 0, points: 0, coins: 0, starterClaimed: false, cheatFlags: 0,
@@ -1379,13 +1550,13 @@ async function enterBattle(useGoogle) {
     state.inGame = true; state.rocketEquipped = false;
     closeTacMap(); spawnMedkits(); updateWeaponStrip(); renderSupplyStrip(); updateHudDom();
 
-    // 寫入新 sessionId 與 serverTimestamp，接著校正伺服器時間
     await syncSelf(true, true);
     await calibrateServerTime(state.db, state.fb, state.uid);
     state.loginTs = serverNow();
     ensureDailyReset(state);
 
     attachListeners();
+    if (state.partyCode) showToast(`👥 已加入小隊「${state.partyCode}」（目前 ${joinedCount}/6 人）`, 2600);
     if (gotStarter) showToast(`🎁 新用戶歡迎禮：獲得 ${STARTER_COINS} 遊戲幣！`, 3000);
     if (tookOver) showToast("⚠️ 已接管其他裝置的在線連線", 2600);
     await startSensorsAndCamera();
@@ -1397,12 +1568,19 @@ async function enterBattle(useGoogle) {
 async function logoutGame(kicked = false, reason = "") {
   flushBurstQueue(); detachListeners(); closeTacMap();
   if (!kicked && state.db && state.uid) {
-    try { await state.fb.setDoc(state.fb.doc(state.db, "players", state.uid), { online: false }, { merge: true }); } catch (_) {}
+    try {
+      await state.fb.setDoc(
+        state.fb.doc(state.db, "players", state.uid),
+        { online: false, partyCode: "", partyKey: "" },
+        { merge: true }
+      );
+    } catch (_) {}
   }
   const video = $("cam-video");
   if (video?.srcObject) { video.srcObject.getTracks().forEach((tr) => tr.stop()); video.srcObject = null; }
   state.inGame = false; state.firing = false; state.riotActive = false; state.rocketEquipped = false;
-  state.activeBuff = null; state.enemies.clear();
+  state.activeBuff = null; state.partyCode = ""; state.partyPass = ""; state.partyKey = "";
+  state.enemies.clear();
   closeModals();
   $("game-screen")?.classList.remove("active");
   $("login-screen")?.classList.add("active");
@@ -1462,7 +1640,8 @@ function bindUiEvents() {
     if ($("stat-batched")) $("stat-batched").textContent = state.stats.batched;
     if ($("stat-gps-drop")) $("stat-gps-drop").textContent = state.stats.gpsDrop;
     if ($("set-sensor-src")) $("set-sensor-src").textContent = state.sensorSrc;
-    if ($("set-account-info")) $("set-account-info").textContent = `${state.codename} (${state.isGoogle ? "Google" : "遊客"})`;
+    const partyInfo = state.partyCode ? ` · 小隊 ${state.partyCode}` : " · 單人";
+    if ($("set-account-info")) $("set-account-info").textContent = `${state.codename} (${state.isGoogle ? "Google" : "遊客"}${partyInfo})`;
     if ($("rng-compass")) $("rng-compass").value = String(state.compassOffset);
     if ($("compass-val")) $("compass-val").textContent = `${state.compassOffset}°`;
     if ($("sel-sound-style")) $("sel-sound-style").value = state.soundStyle;
@@ -1505,7 +1684,7 @@ function bindUiEvents() {
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) flushBurstQueue();
-    else if (state.inGame) grantGpsExemption(); // 切回前景給予 5 秒 GPS 豁免
+    else if (state.inGame) grantGpsExemption();
   });
 }
 
@@ -1518,8 +1697,18 @@ try {
     onKick: (reason) => { syncSelf(true); logoutGame(true, reason); },
   });
   initRocketWheel();
-  initTacMap({ getState: () => state, distMeters, bearingDeg, offsetLatLng, showToast, onSetRocketDist: (d) => setRocketDist(d, true) });
+  initTacMap({
+    getState: () => state,
+    now: serverNow,
+    isAlly: (p) => isAllyPlayer(p, state),
+    distMeters,
+    bearingDeg,
+    offsetLatLng,
+    showToast,
+    onSetRocketDist: (d) => setRocketDist(d, true),
+  });
   initShopUi({ getState: () => state, now: serverNow, showToast, playTone, syncSelf, openModal, updateHudDom, fmtMMSS, RIOT_MAX_HP });
+  initPartyUi({ getState: () => state, now: serverNow, activeWindowMs: ACTIVE_WINDOW_MS, distMeters, showToast, openModal });
   bindUiEvents();
   runAntiMockGpsCheck();
   initFirebase();
