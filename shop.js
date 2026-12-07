@@ -1,5 +1,5 @@
 // ==========================================================
-// GLOBAL AR HUNT v8.2 3D - 遊戲幣經濟、商店與戰術補給模組 (shop.js)
+// GLOBAL AR HUNT v8.3 3D - 遊戲幣經濟、商店與戰術補給模組 (shop.js)
 // ==========================================================
 
 export const STARTER_COINS = 500;
@@ -13,101 +13,23 @@ export const ADRENALINE_COOLDOWN_MS = 15 * 1000;
 const GUEST_STARTER_KEY = "ar_guest_starter_claimed_v1";
 
 export const SHOP_ITEMS = [
-  {
-    id: "plate",
-    name: "抗彈板",
-    shortName: "抗彈板",
-    icon: "🛡️",
-    dot: "cyan",
-    price: 80,
-    cdMs: 20 * 1000,
-    sub: "+100盾",
-    desc: "甲值 1～299 時立即修復 +100 護甲（破甲須等 2 分鐘重置）· 冷卻 20s",
-    inQuickBar: true,
-    isAdrenaline: false,
-  },
-  {
-    id: "med",
-    name: "恢復針劑",
-    shortName: "急救針",
-    icon: "💉",
-    dot: "green",
-    price: 80,
-    cdMs: 30 * 1000,
-    sub: "+30%血",
-    desc: "立即回復 +30 HP（30% 血量）· 冷卻 30s",
-    inQuickBar: true,
-    isAdrenaline: false,
-  },
-  {
-    id: "adrA",
-    name: "腎上腺素 A 型",
-    shortName: "腎上腺A",
-    buffLabel: "A型",
-    icon: "🔴",
-    dot: "red",
-    price: 100,
-    cdMs: ADRENALINE_COOLDOWN_MS,
-    durMs: ADRENALINE_DURATION_MS,
-    sub: "目標+30%",
-    desc: "目標框與命中判定放大 30% · 持續 30s / 冷卻 15s（同時限 1 種）",
-    inQuickBar: true,
-    isAdrenaline: true,
-  },
-  {
-    id: "adrB",
-    name: "腎上腺素 B 型",
-    shortName: "腎上腺B",
-    buffLabel: "B型",
-    icon: "🟡",
-    dot: "yellow",
-    price: 100,
-    cdMs: ADRENALINE_COOLDOWN_MS,
-    durMs: ADRENALINE_DURATION_MS,
-    sub: "換彈-30%",
-    desc: "換彈速度加快 30%（時間 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）",
-    inQuickBar: true,
-    isAdrenaline: true,
-  },
-  {
-    id: "adrC",
-    name: "腎上腺素 C 型",
-    shortName: "腎上腺C",
-    buffLabel: "C型",
-    icon: "🔵",
-    dot: "blue",
-    price: 100,
-    cdMs: ADRENALINE_COOLDOWN_MS,
-    durMs: ADRENALINE_DURATION_MS,
-    sub: "散射-30%",
-    desc: "減少子彈散射 30%（散佈 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）",
-    inQuickBar: true,
-    isAdrenaline: true,
-  },
-  {
-    id: "dungeonKey",
-    name: "副本鑰匙",
-    shortName: "鑰匙",
-    icon: "🔑",
-    dot: "gold",
-    price: 150,
-    cdMs: 0,
-    sub: "副本用",
-    desc: "開啟地區副本或跳過冷卻專用道具（預留給副本系統）",
-    inQuickBar: false,
-    isAdrenaline: false,
-  },
+  { id: "plate", name: "抗彈板", shortName: "抗彈板", icon: "🛡️", dot: "cyan", price: 80, cdMs: 20 * 1000, sub: "+100盾", desc: "甲值 1～299 時立即修復 +100 護甲（破甲須等 2 分鐘重置）· 冷卻 20s", inQuickBar: true, isAdrenaline: false },
+  { id: "med", name: "恢復針劑", shortName: "急救針", icon: "💉", dot: "green", price: 80, cdMs: 30 * 1000, sub: "+30%血", desc: "立即回復 +30 HP（30% 血量）· 冷卻 30s", inQuickBar: true, isAdrenaline: false },
+  { id: "adrA", name: "腎上腺素 A 型", shortName: "腎上腺A", buffLabel: "A型", icon: "🔴", dot: "red", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "目標+30%", desc: "目標框與命中判定放大 30% · 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
+  { id: "adrB", name: "腎上腺素 B 型", shortName: "腎上腺B", buffLabel: "B型", icon: "🟡", dot: "yellow", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "換彈-30%", desc: "換彈速度加快 30%（時間 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
+  { id: "adrC", name: "腎上腺素 C 型", shortName: "腎上腺C", buffLabel: "C型", icon: "🔵", dot: "blue", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "散射-30%", desc: "減少子彈散射 30%（散佈 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
+  { id: "dungeonKey", name: "副本鑰匙", shortName: "鑰匙", icon: "🔑", dot: "gold", price: 150, cdMs: 0, sub: "副本用", desc: "開啟地區副本或跳過冷卻專用道具（預留給副本系統）", inQuickBar: false, isAdrenaline: false },
 ];
 
 export const QUICK_SUPPLY_ITEMS = SHOP_ITEMS.filter((it) => it.inQuickBar);
-
 const $ = (id) => document.getElementById(id);
 
 let deps = null;
-let currentTab = "coins"; // "pts" | "coins"
+let currentTab = "coins";
+const nowMs = () => (deps?.now ? deps.now() : Date.now());
 
-export function getTodayKey() {
-  const d = new Date();
+export function getTodayKey(ts = nowMs()) {
+  const d = new Date(ts);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
@@ -125,9 +47,7 @@ export function createDefaultCd() {
 export function normalizeInv(raw) {
   const base = createDefaultInv();
   if (!raw || typeof raw !== "object") return base;
-  Object.keys(base).forEach((k) => {
-    base[k] = Math.max(0, Number(raw[k] || 0));
-  });
+  Object.keys(base).forEach((k) => { base[k] = Math.max(0, Number(raw[k] || 0)); });
   return base;
 }
 
@@ -139,13 +59,13 @@ export function ensureDailyReset(state) {
   return state.daily;
 }
 
-export function getActiveAdrenaline(state, now = Date.now()) {
+export function getActiveAdrenaline(state, now = nowMs()) {
   if (!state.activeBuff) return null;
   if (now >= state.activeBuff.endAt) {
     state.activeBuff = null;
     return null;
   }
-  return state.activeBuff.id; // "adrA" | "adrB" | "adrC"
+  return state.activeBuff.id;
 }
 
 export function claimStarterCoins(state, isGoogle, cloudClaimed) {
@@ -171,24 +91,18 @@ export function addCoins(state, amount, reason = "") {
   const n = Math.round(Number(amount || 0));
   if (n <= 0) return;
   state.coins = (state.coins || 0) + n;
-  if (reason && deps?.showToast) {
-    deps.showToast(`🪙 +${n} 遊戲幣（${reason}）`, 1800);
-  }
+  if (reason && deps?.showToast) deps.showToast(`🪙 +${n} 遊戲幣（${reason}）`, 1800);
 }
 
 export function initShopUi(options) {
   deps = options;
-
   $("tab-shop-pts")?.addEventListener("click", () => switchShopTab("pts"));
   $("tab-shop-coins")?.addEventListener("click", () => switchShopTab("coins"));
 
   $("btn-daily-signin")?.addEventListener("click", () => {
     const st = deps.getState();
     const daily = ensureDailyReset(st);
-    if (daily.signedIn) {
-      deps.showToast("📅 今日已完成簽到");
-      return;
-    }
+    if (daily.signedIn) { deps.showToast("📅 今日已完成簽到"); return; }
     daily.signedIn = true;
     st.coins += DAILY_SIGNIN_COIN;
     deps.playTone?.("hit");
@@ -234,12 +148,9 @@ export function renderShopModal() {
   const st = deps.getState();
   const daily = ensureDailyReset(st);
 
-  // 積分頁籤
   if ($("shop-pts")) $("shop-pts").textContent = st.points;
   if ($("shop-rockets")) $("shop-rockets").textContent = st.rockets;
   if ($("shop-revives")) $("shop-revives").textContent = st.revives;
-
-  // 遊戲幣頁籤
   if ($("shop-coins")) $("shop-coins").textContent = st.coins;
   if ($("daily-med-info")) {
     $("daily-med-info").textContent = `今日醫療包賺幣：${daily.medCoinCount}/${MEDKIT_COIN_DAILY_MAX} 次（每次 +${MEDKIT_COIN_REWARD}）`;
@@ -253,7 +164,6 @@ export function renderShopModal() {
   const list = $("coin-shop-list");
   if (!list) return;
   list.innerHTML = "";
-
   SHOP_ITEMS.forEach((item) => {
     const owned = st.inv[item.id] || 0;
     const row = document.createElement("div");
@@ -263,8 +173,7 @@ export function renderShopModal() {
         <b>${item.icon} ${item.name}</b>（持有：<span class="coin-num">${owned}</span>）
         <div class="muted">${item.desc}</div>
       </div>
-      <button type="button" class="btn-mini gold js-buy-item">${item.price} 幣</button>
-    `;
+      <button type="button" class="btn-mini gold js-buy-item">${item.price} 幣</button>`;
     const btn = row.querySelector(".js-buy-item");
     if (st.coins < item.price) btn?.classList.add("cant-afford");
     btn?.addEventListener("click", () => buyCoinItem(item));
@@ -289,23 +198,19 @@ function buyCoinItem(item) {
 
 export function useSupplyItem(itemId) {
   const st = deps.getState();
-  const now = Date.now();
+  const now = nowMs();
   if (!st.inGame || now < st.deadUntil) return;
 
   const item = SHOP_ITEMS.find((it) => it.id === itemId);
   if (!item || !item.inQuickBar) return;
-
-  const owned = st.inv[item.id] || 0;
-  if (owned <= 0) {
+  if ((st.inv[item.id] || 0) <= 0) {
     deps.showToast(`${item.icon} 沒有${item.name}，請至遊戲幣商店購買`, 1500);
     return;
   }
 
-  // 抗彈板：僅限甲值 1~299 使用，破甲冷卻中禁止使用
   if (item.id === "plate") {
     if (now < st.riotBrokenUntil || st.riotHp <= 0) {
-      const rem = deps.fmtMMSS(Math.max(0, st.riotBrokenUntil - now));
-      deps.showToast(`💥 已破甲！須等 2 分鐘重置（剩 ${rem}）`, 1800);
+      deps.showToast(`💥 已破甲！須等 2 分鐘重置（剩 ${deps.fmtMMSS(Math.max(0, st.riotBrokenUntil - now))}）`, 1800);
       return;
     }
     if (st.riotHp >= deps.RIOT_MAX_HP) {
@@ -313,46 +218,31 @@ export function useSupplyItem(itemId) {
       return;
     }
     const cdLeft = (st.itemCdUntil.plate || 0) - now;
-    if (cdLeft > 0) {
-      deps.showToast(`⏳ 抗彈板冷卻中（剩 ${Math.ceil(cdLeft / 1000)}s）`, 1200);
-      return;
-    }
+    if (cdLeft > 0) { deps.showToast(`⏳ 抗彈板冷卻中（剩 ${Math.ceil(cdLeft / 1000)}s）`, 1200); return; }
     st.inv.plate -= 1;
     const before = st.riotHp;
     st.riotHp = Math.min(deps.RIOT_MAX_HP, st.riotHp + 100);
     st.itemCdUntil.plate = now + item.cdMs;
     deps.playTone?.("hit");
     deps.showToast(`🛡️ 已插抗彈板 +${st.riotHp - before}（${st.riotHp}/${deps.RIOT_MAX_HP}）`, 1500);
-    renderSupplyStrip();
-    deps.updateHudDom?.();
-    deps.syncSelf?.(true);
+    renderSupplyStrip(); deps.updateHudDom?.(); deps.syncSelf?.(true);
     return;
   }
 
-  // 恢復針劑：+30 HP
   if (item.id === "med") {
-    if (st.hp >= 100) {
-      deps.showToast("💚 血量已滿 (100/100)", 1200);
-      return;
-    }
+    if (st.hp >= 100) { deps.showToast("💚 血量已滿 (100/100)", 1200); return; }
     const cdLeft = (st.itemCdUntil.med || 0) - now;
-    if (cdLeft > 0) {
-      deps.showToast(`⏳ 恢復針劑冷卻中（剩 ${Math.ceil(cdLeft / 1000)}s）`, 1200);
-      return;
-    }
+    if (cdLeft > 0) { deps.showToast(`⏳ 恢復針劑冷卻中（剩 ${Math.ceil(cdLeft / 1000)}s）`, 1200); return; }
     st.inv.med -= 1;
     const before = st.hp;
     st.hp = Math.min(100, st.hp + 30);
     st.itemCdUntil.med = now + item.cdMs;
     deps.playTone?.("hit");
     deps.showToast(`💉 已施打恢復針劑 +${st.hp - before} HP`, 1500);
-    renderSupplyStrip();
-    deps.updateHudDom?.();
-    deps.syncSelf?.(true);
+    renderSupplyStrip(); deps.updateHudDom?.(); deps.syncSelf?.(true);
     return;
   }
 
-  // 功能性針劑（腎上腺素 A / B / C）：同時僅限 1 種生效，生效 30s、結束後冷卻 15s
   if (item.isAdrenaline) {
     const activeId = getActiveAdrenaline(st, now);
     if (activeId) {
@@ -361,24 +251,14 @@ export function useSupplyItem(itemId) {
       return;
     }
     const cdLeft = (st.itemCdUntil[item.id] || 0) - now;
-    if (cdLeft > 0) {
-      deps.showToast(`⏳ ${item.name} 冷卻中（剩 ${Math.ceil(cdLeft / 1000)}s）`, 1200);
-      return;
-    }
+    if (cdLeft > 0) { deps.showToast(`⏳ ${item.name} 冷卻中（剩 ${Math.ceil(cdLeft / 1000)}s）`, 1200); return; }
     st.inv[item.id] -= 1;
     const endAt = now + item.durMs;
-    st.activeBuff = {
-      id: item.id,
-      label: item.buffLabel,
-      dot: item.dot,
-      endAt,
-    };
+    st.activeBuff = { id: item.id, label: item.buffLabel, dot: item.dot, endAt };
     st.itemCdUntil[item.id] = endAt + item.cdMs;
     deps.playTone?.("hit");
     deps.showToast(`${item.icon} ${item.name} 啟動！${item.sub}（30s）`, 1800);
-    renderSupplyStrip();
-    updateSupplyAndBuffTimers(st, now);
-    deps.syncSelf?.(true);
+    renderSupplyStrip(); updateSupplyAndBuffTimers(st, now); deps.syncSelf?.(true);
   }
 }
 
@@ -389,7 +269,6 @@ export function renderSupplyStrip() {
   const wrap = $("supply-strip");
   if (!wrap) return;
   wrap.innerHTML = "";
-
   QUICK_SUPPLY_ITEMS.forEach((item) => {
     const count = st.inv[item.id] || 0;
     const btn = document.createElement("button");
@@ -399,15 +278,13 @@ export function renderSupplyStrip() {
     btn.innerHTML = `
       <i class="sp-dot ${item.dot}"></i>
       <span class="sp-name">${item.shortName}</span>
-      <span class="sp-sub">${item.sub} · x${count}</span>
-    `;
+      <span class="sp-sub">${item.sub} · x${count}</span>`;
     btn.addEventListener("click", () => useSupplyItem(item.id));
     wrap.appendChild(btn);
   });
 }
 
 export function updateSupplyAndBuffTimers(st, now) {
-  // 1) 更新名字 K/D/P 後方的迷你 Buff 膠囊
   const pill = $("hud-buff-pill");
   const activeId = getActiveAdrenaline(st, now);
   if (pill) {
@@ -420,8 +297,6 @@ export function updateSupplyAndBuffTimers(st, now) {
       pill.textContent = "";
     }
   }
-
-  // 2) 若補給列展開中，同步更新每格生效中 / 冷卻倒數
   if (!st.supplyOpen) return;
   const wrap = $("supply-strip");
   if (!wrap) return;
@@ -440,16 +315,13 @@ export function updateSupplyAndBuffTimers(st, now) {
     btn.classList.toggle("buff-active", isThisActive);
     btn.classList.toggle("on-cd", inCd || Boolean(blockedByOther) || brokenPlate);
     btn.classList.toggle("empty", count <= 0 && !isThisActive);
-
     if (!subEl) return;
     if (isThisActive) {
-      const rem = Math.max(1, Math.ceil((st.activeBuff.endAt - now) / 1000));
-      subEl.textContent = `生效 ${rem}s · x${count}`;
+      subEl.textContent = `生效 ${Math.max(1, Math.ceil((st.activeBuff.endAt - now) / 1000))}s · x${count}`;
     } else if (brokenPlate) {
       subEl.textContent = `破甲 · x${count}`;
     } else if (inCd) {
-      const rem = Math.max(1, Math.ceil((cdUntil - now) / 1000));
-      subEl.textContent = `CD ${rem}s · x${count}`;
+      subEl.textContent = `CD ${Math.max(1, Math.ceil((cdUntil - now) / 1000))}s · x${count}`;
     } else {
       subEl.textContent = `${item.sub} · x${count}`;
     }
