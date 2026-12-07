@@ -672,6 +672,11 @@ function applyIncomingHit(hit) {
   let dmg = Number(hit.dmg || 0);
   if (dmg <= 0) return;
 
+  // 被真人敵人打中（含防爆盾吸收，不含自己火箭誤傷）同步鎖定保護裝置與登出 3 分鐘
+  if (!hit.isSelf) {
+    state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_HIT_LOCK_MS);
+  }
+
   if (state.riotActive && state.riotHp > 0 && now >= state.riotBrokenUntil) {
     const absorbed = Math.min(state.riotHp, dmg);
     state.riotHp -= absorbed; dmg -= absorbed;
@@ -1388,6 +1393,16 @@ function updateLiveTimers(now) {
     else if (now < state.shieldLockUntil) { shBtn.textContent = `🔒 ${fmtMMSS(state.shieldLockUntil - now)}`; shBtn.classList.remove("active"); shBtn.classList.add("locked"); }
     else { shBtn.textContent = "🛡️ 護盾 關"; shBtn.classList.remove("active", "locked"); }
   }
+  const logoutBtn = $("btn-logout");
+  if (logoutBtn) {
+    if (now < state.shieldLockUntil) {
+      logoutBtn.textContent = `🔒 無法登出（剩 ${fmtMMSS(state.shieldLockUntil - now)}）`;
+      logoutBtn.style.opacity = "0.45";
+    } else {
+      logoutBtn.textContent = "登出返回大廳";
+      logoutBtn.style.opacity = "1";
+    }
+  }
   const rp = $("riot-pill");
   if (rp) {
     if (now < state.riotBrokenUntil) { rp.textContent = `⏳ ${fmtMMSS(state.riotBrokenUntil - now)}`; rp.classList.add("broken"); $("btn-riot")?.classList.add("locked"); }
@@ -1476,7 +1491,7 @@ function openFaceCalib() {
   openModal("modal-calib");
 }
 
-// ── 12. 登入 / 登出（含組隊密碼與 6 人上限驗證） ──
+// ── 12. 登入 / 登出（含組隊密碼與 6 人上限驗證；登出綁定保護裝置鎖定） ──
 async function enterBattle(useGoogle) {
   if (!state.fbReady || !state.mockPassed) return;
   clearBootError();
@@ -1566,6 +1581,12 @@ async function enterBattle(useGoogle) {
 }
 
 async function logoutGame(kicked = false, reason = "") {
+  const now = serverNow();
+  // 手動登出綁定保護裝置鎖定規則（強制踢出不受限）
+  if (!kicked && now < state.shieldLockUntil) {
+    showToast(`🔒 保護裝置鎖定中，無法登出（剩 ${fmtMMSS(state.shieldLockUntil - now)}）`, 1800);
+    return;
+  }
   flushBurstQueue(); detachListeners(); closeTacMap();
   if (!kicked && state.db && state.uid) {
     try {
@@ -1685,6 +1706,12 @@ function bindUiEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) flushBurstQueue();
     else if (state.inGame) grantGpsExemption();
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (state.inGame && serverNow() < state.shieldLockUntil) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
   });
 }
 
