@@ -1,7 +1,7 @@
 // ==========================================================
 // GLOBAL AR HUNT v8.5 3D - 獨立地區副本模組 (dungeon.js)
 // 5 色固定公園副本 + 每 6 小時全服輪替 + 地獄 Boss (4h 冷卻 / 地獄鑰匙)
-// + 隨機空投 + 場地獨佔鎖（測試據點免冷卻／免鑰匙）
+// + 隨機空投 + 場地獨佔鎖（測試據點免冷卻／免鑰匙 + 35m 拴繩與緩速 AI）
 // ==========================================================
 
 export const DUNGEON_COOLDOWN_MS = 2 * 60 * 60 * 1000;      // 普/困場地冷卻 2 小時
@@ -9,6 +9,7 @@ export const DUNGEON_HELL_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 地獄場地冷�
 export const DUNGEON_ROTATION_HOURS = 6;                    // 每 6 小時全服輪替 (00/06/12/18)
 export const SLOT_EXPIRE_MS = 12 * 60 * 1000;               // 斷線超時自動釋放 (12 分鐘)
 export const SITE_TRIGGER_M = 80;                           // 公園據點可開啟距離
+export const MOB_LEASH_M = 35;                              // 怪物離開據點中心的最大活動半徑
 export const AIRDROP_TRIGGER_M = 110;                       // 空投可開戰距離
 export const AIRDROP_LOOT_M = 5;                            // 空投清完後開箱距離
 export const AIRDROP_LIFESPAN_MS = 15 * 60 * 1000;          // 空投存在 15 分鐘
@@ -887,7 +888,7 @@ export function buildDungeonMapMarkers(state, onSelectSite, now = nowMs()) {
   return items;
 }
 
-// ── 5. 怪物難度縮放、波次生成與隨機掉落 ──
+// ── 5. 怪物難度縮放、波次生成與隨機掉落（緩速追擊 + 射手定點 + 35m 據點內生成） ──
 
 export function scaleMobHp(baseHp, teamCount = 1) {
   const n = Math.max(1, Number(teamCount || 1));
@@ -896,7 +897,7 @@ export function scaleMobHp(baseHp, teamCount = 1) {
 
 function makeMob(spec, idx, centerLat, centerLng, teamCount, difficulty, floor, now) {
   const bear = spec.bear ?? Math.random() * 360;
-  const dist = spec.dist ?? (24 + Math.random() * 28);
+  const dist = spec.dist ?? (18 + Math.random() * 14);
   const pos = deps?.offsetLatLng
     ? deps.offsetLatLng(centerLat, centerLng, dist, bear)
     : { lat: centerLat, lng: centerLng };
@@ -917,7 +918,7 @@ function makeMob(spec, idx, centerLat, centerLng, teamCount, difficulty, floor, 
     ultDmg: spec.ultDmg ? Math.round(spec.ultDmg) : 0,
     range: spec.range,
     stopDist: spec.stopDist,
-    speed: spec.speed, // 公尺/秒
+    speed: spec.speed, // 公尺/秒（0 = 定點架槍）
     attackMs: spec.attackMs,
     nextAttackAt: now + 1800 + Math.random() * 1400,
     warnAt: 0,
@@ -934,16 +935,17 @@ function makeMob(spec, idx, centerLat, centerLng, teamCount, difficulty, floor, 
 export function buildWaveMobs(modeId, difficulty, waveNum, centerLat, centerLng, teamCount = 1, floor = 1, now = nowMs()) {
   const isHard = difficulty === "hard";
   const isHell = difficulty === "hell";
+  const rusherSpeed = isHell ? 1.1 : (isHard ? 1.0 : 0.9);
   const specs = [];
 
   const rusher = (hp, name = "突擊兵") => ({
-    kind: "rusher", name, hp, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 26 + Math.random() * 18,
+    kind: "rusher", name, hp, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: rusherSpeed, attackMs: 1200, dist: 18 + Math.random() * 14,
   });
   const shooter = (hp, name = "射手") => ({
-    kind: "shooter", name, hp, armor: 0, dmg: 12, range: 95, stopDist: 42, speed: 1.4, attackMs: 2600, dist: 42 + Math.random() * 26,
+    kind: "shooter", name, hp, armor: 0, dmg: 12, range: 95, stopDist: 42, speed: 0, attackMs: 2600, dist: 26 + Math.random() * 9,
   });
   const shield = (hp, armor, name = "重裝盾兵") => ({
-    kind: "shield", name, hp, armor, dmg: 11, range: 24, stopDist: 14, speed: 1.8, attackMs: 1800, dist: 28 + Math.random() * 16,
+    kind: "shield", name, hp, armor, dmg: 11, range: 24, stopDist: 14, speed: 0.6, attackMs: 1800, dist: 18 + Math.random() * 12,
   });
 
   if (modeId === "airdrop") {
@@ -974,9 +976,9 @@ export function buildWaveMobs(modeId, difficulty, waveNum, centerLat, centerLng,
         ultDmg: 95,
         range: 90,
         stopDist: 28,
-        speed: 1.65,
+        speed: 0.55,
         attackMs: 2100,
-        dist: 34,
+        dist: 26,
         summonMarks: [0.75, 0.5, 0.25],
       });
     } else {
@@ -990,9 +992,9 @@ export function buildWaveMobs(modeId, difficulty, waveNum, centerLat, centerLng,
         ultDmg: isHard ? 70 : 45,
         range: 85,
         stopDist: 28,
-        speed: 1.5,
+        speed: 0.5,
         attackMs: 2300,
-        dist: 34,
+        dist: 26,
         summonMarks: isHard ? [0.65, 0.3] : [0.5],
       });
     }
@@ -1009,22 +1011,22 @@ export function buildBossSummonMobs(difficulty, centerLat, centerLng, teamCount 
   let specs;
   if (difficulty === "hell") {
     specs = [
-      { kind: "shield", name: "地獄護衛盾", hp: 280, armor: 200, dmg: 11, range: 24, stopDist: 14, speed: 1.9, attackMs: 1700, dist: 24 },
-      { kind: "rusher", name: "地獄突擊兵", hp: 260, armor: 0, dmg: 9, range: 16, stopDist: 9, speed: 3.2, attackMs: 1150, dist: 22 },
-      { kind: "rusher", name: "地獄突擊兵", hp: 260, armor: 0, dmg: 9, range: 16, stopDist: 9, speed: 3.2, attackMs: 1150, dist: 26 },
-      { kind: "shooter", name: "地獄狙擊手", hp: 240, armor: 0, dmg: 12, range: 95, stopDist: 42, speed: 1.5, attackMs: 2400, dist: 40 },
+      { kind: "shield", name: "地獄護衛盾", hp: 280, armor: 200, dmg: 11, range: 24, stopDist: 14, speed: 0.6, attackMs: 1700, dist: 16 },
+      { kind: "rusher", name: "地獄突擊兵", hp: 260, armor: 0, dmg: 9, range: 16, stopDist: 9, speed: 1.1, attackMs: 1150, dist: 14 },
+      { kind: "rusher", name: "地獄突擊兵", hp: 260, armor: 0, dmg: 9, range: 16, stopDist: 9, speed: 1.1, attackMs: 1150, dist: 18 },
+      { kind: "shooter", name: "地獄狙擊手", hp: 240, armor: 0, dmg: 12, range: 95, stopDist: 42, speed: 0, attackMs: 2400, dist: 24 },
     ];
   } else if (difficulty === "hard") {
     specs = [
-      { kind: "shield", name: "首領護衛盾", hp: 220, armor: 150, dmg: 10, range: 24, stopDist: 14, speed: 1.8, attackMs: 1800, dist: 24 },
-      { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 22 },
-      { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 26 },
+      { kind: "shield", name: "首領護衛盾", hp: 220, armor: 150, dmg: 10, range: 24, stopDist: 14, speed: 0.6, attackMs: 1800, dist: 16 },
+      { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 1.0, attackMs: 1200, dist: 14 },
+      { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 1.0, attackMs: 1200, dist: 18 },
     ];
   } else {
     specs = [
-      { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 3.0, attackMs: 1300, dist: 22 },
-      { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 3.0, attackMs: 1300, dist: 26 },
-      { kind: "shooter", name: "首領射手", hp: 140, armor: 0, dmg: 11, range: 90, stopDist: 40, speed: 1.4, attackMs: 2600, dist: 38 },
+      { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 0.9, attackMs: 1300, dist: 14 },
+      { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 0.9, attackMs: 1300, dist: 18 },
+      { kind: "shooter", name: "首領射手", hp: 140, armor: 0, dmg: 11, range: 90, stopDist: 40, speed: 0, attackMs: 2600, dist: 24 },
     ];
   }
   const baseAngle = Math.random() * 360;
