@@ -18,7 +18,7 @@
       <div class="logo-badge" aria-hidden="true">◎</div>
       <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.5 3D</span></h1>
       <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">地區副本 · 全球組隊 · 防作弊保護 · 雙幣商店</p>
+      <p class="brand-meta">五色地區副本 · 全球組隊 · 防作弊保護 · 雙幣商店</p>
 
       <div id="mock-box" class="mock-box checking">
         <div class="mock-info">
@@ -50,7 +50,7 @@
       <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
 
       <ul class="rule-list">
-        <li><b>地區副本：</b>自動標示附近<b>公園／園區／聚會所</b>，場地冷卻 <b>2 小時</b>（🔑 鑰匙可跳過）；限 1 隊挑戰，副本內<b>禁止 PvP</b>。</li>
+        <li><b>五色公園副本（每 6 小時輪替）：</b>防衛分<b>普通／困難</b>（冷卻 2h，🔑鑰匙跳過）；攻堅分<b>普通／困難／地獄</b>（地獄冷卻 4h，🗝️地獄鑰匙跳過）。</li>
         <li><b>組隊與配色：</b>全球同圖最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠／副本怪黑</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃）。</li>
         <li><b>獎勵分配：</b>擊殺真人<b>+3 積分歸擊殺者</b>，30 遊戲幣依<b>在線隊員人數平分（四捨五入）</b>。</li>
         <li><b>安全與補給：</b>時速 <b>≥ 60 km/h</b> 行車鎖槍；抗彈板與恢復針劑冷卻 <b>8 秒</b>，腎上腺素同時限 1 種（30s 生效 / 15s 冷卻）。</li>
@@ -96,7 +96,7 @@
       <button id="map-alert-banner" type="button" class="map-alert-banner hidden">⚠️ 遭受攻擊！點此立即返回戰場</button>
       <div id="tac-map" class="tac-map"></div>
       <div class="map-bottombar">
-        <div id="map-dist-info" class="map-dist-info">點擊地圖可量距 · 點擊紫色圖釘可開啟副本</div>
+        <div id="map-dist-info" class="map-dist-info">點擊地圖可量距 · 點擊彩色公園圖釘可開啟副本</div>
         <div class="map-ctrl-row">
           <button id="btn-map-follow" type="button" class="map-ctrl-btn active">🔒 跟隨：開</button>
           <button id="btn-map-center" type="button" class="map-ctrl-btn">🎯 置中</button>
@@ -107,10 +107,14 @@
           <span><i class="lg-dot ally"></i>隊友</span>
           <span><i class="lg-dot enemy"></i>敵人</span>
           <span><i class="lg-dot shield"></i>護盾</span>
-          <span><i class="lg-dot dg-site"></i>副本</span>
+          <span><i class="lg-dot dg-tn"></i>防衛普</span>
+          <span><i class="lg-dot dg-th"></i>防衛困</span>
+          <span><i class="lg-dot dg-bn"></i>攻堅普</span>
+          <span><i class="lg-dot dg-bh"></i>攻堅困</span>
+          <span><i class="lg-dot dg-hell"></i>地獄</span>
           <span><i class="lg-dot dg-mob"></i>副怪</span>
-          <span><i class="lg-dot med"></i>醫療包</span>
-          <span><i class="lg-dot rocket"></i>火箭圈</span>
+          <span><i class="lg-dot med"></i>醫療</span>
+          <span><i class="lg-dot rocket"></i>火箭</span>
         </div>
       </div>
     </section>
@@ -234,48 +238,36 @@
   </section>
 
   <div id="modal-backdrop" class="modal-backdrop hidden">
-    <!-- 地區副本選擇彈窗 -->
+    <!-- 地區副本據點資訊與開啟彈窗（固定類型，不可自選） -->
     <div id="modal-dungeon" class="modal hidden">
       <div class="modal-head">
-        <h3 id="dg-modal-title">🌲 地區副本</h3>
+        <h3 id="dg-modal-title">🌲 地區副本據點</h3>
         <button type="button" class="modal-close" data-close="1">✕</button>
       </div>
       <div class="modal-body">
-        <div class="dg-site-card">
+        <div id="dg-site-card" class="dg-site-card">
+          <div class="dg-card-top">
+            <span id="dg-variant-badge" class="dg-variant-badge">📡 訊號塔防衛 · 普通</span>
+            <span id="dg-rotation-info" class="dg-rotation-chip">6h 輪替</span>
+          </div>
           <div class="dg-site-name" id="dg-site-name">公園據點</div>
           <div class="dg-site-meta" id="dg-site-meta">公園 · 距離 --m</div>
           <div class="dg-site-status" id="dg-site-status">狀態：可挑戰</div>
         </div>
 
-        <div id="dg-mode-block" class="dg-opt-block">
-          <div class="dg-opt-label">選擇副本模式</div>
-          <div class="dg-seg-grid">
-            <button id="btn-dg-mode-tower" type="button" class="dg-seg-btn active">📡 訊號塔防衛<small>3 波生存</small></button>
-            <button id="btn-dg-mode-boss" type="button" class="dg-seg-btn">💀 據點攻堅<small>Boss 討伐</small></button>
-          </div>
-        </div>
-
-        <div id="dg-diff-block" class="dg-opt-block">
-          <div class="dg-opt-label">選擇難度（困難獎勵 ×1.5）</div>
-          <div class="dg-seg-grid">
-            <button id="btn-dg-diff-normal" type="button" class="dg-seg-btn active">⚔️ 普通難度</button>
-            <button id="btn-dg-diff-hard" type="button" class="dg-seg-btn hard">🔥 困難難度 ×1.5</button>
-          </div>
-        </div>
-
         <div id="dg-reward-box" class="dg-reward-box"></div>
 
         <div id="dg-key-row" class="dg-key-row hidden">
-          <span>🔑 持有副本鑰匙：<b id="dg-key-count">0</b> 把</span>
-          <span class="muted">可跳過 2 小時冷卻</span>
+          <span id="dg-key-label">🔑 持有副本鑰匙：<b id="dg-key-count">0</b> 把</span>
+          <span id="dg-key-hint" class="muted">可跳過 2 小時冷卻</span>
         </div>
 
         <button id="btn-dg-start" type="button" class="btn-primary">開始挑戰副本</button>
         <button id="btn-dg-start-key" type="button" class="btn-gold hidden">🔑 消耗 1 把鑰匙立即開打</button>
 
         <div class="party-rule-foot">
-          <div>• 同一場地限 <b>1 隊</b> 挑戰；通關後場地冷卻 <b>2 小時</b>（失敗不冷卻）</div>
-          <div>• 副本內啟用 <b>PvP 保護</b>（雙向免疫真人傷害）；怪物陣亡不觸發 5 分鐘重生</div>
+          <div>• 同一場地限 <b>1 隊</b> 挑戰；普／困通關冷卻 <b>2 小時</b>、地獄通關冷卻 <b>4 小時</b>（失敗不冷卻）</div>
+          <div>• 副本內啟用 <b>PvP 保護</b>（雙向免疫真人傷害且無法開啟保護裝置）；怪物陣亡不觸發 5 分鐘重生</div>
         </div>
       </div>
     </div>
@@ -353,7 +345,7 @@
               <b>🎟️ 立即復活卷</b>（持有：<span id="shop-revives">0</span>）
               <div class="muted">陣亡時免等 5 分鐘立即滿血重返戰場</div>
             </div>
-            <button id="btn-buy-revive" type="button" class="btn-mini accent">50 分</button>
+            <button id="btn-buy-revive" type="button" class="btn-mini accent">100 分</button>
           </div>
         </div>
       </div>
@@ -381,6 +373,18 @@
           <span>🧪 室內測試副本據點（眼前 15m）</span>
           <input id="chk-dg-test" type="checkbox" />
         </label>
+        <div class="slider-block compact-block">
+          <div class="slider-head">
+            <span>🎛️ 測試據點類型</span>
+            <select id="sel-dg-test-variant" class="mini-select">
+              <option value="tower_normal">📡 訊號塔·普通 (靛藍紫)</option>
+              <option value="tower_hard">📡 訊號塔·困難 (亮紫)</option>
+              <option value="boss_normal">💀 據點攻堅·普通 (桃紅)</option>
+              <option value="boss_hard">💀 據點攻堅·困難 (深橘)</option>
+              <option value="boss_hell">🔥 據點攻堅·地獄 (暗血紅)</option>
+            </select>
+          </div>
+        </div>
         <div class="dg-tool-row">
           <button id="btn-dg-rescan" type="button" class="btn-mini">🌲 掃描公園</button>
           <button id="btn-dg-spawn-airdrop" type="button" class="btn-mini">📦 刷空投</button>
@@ -440,6 +444,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script type="module" src="game.js?v=8.5.2"></script>
+  <script type="module" src="game.js?v=8.5"></script>
 </body>
 </html>
