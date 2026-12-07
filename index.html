@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v8.0 3D</title>
-  <link rel="stylesheet" href="style.css?v=8.0" />
+  <title>GLOBAL AR HUNT v8.1 3D</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="style.css?v=8.1" />
 </head>
 <body>
   <!-- 登入畫面 -->
@@ -12,13 +13,13 @@
     <div class="login-card">
       <div id="server-pill" class="server-pill">
         <span class="dot"></span>
-        <span id="server-pill-text">GLOBAL SERVER v8.0 3D · CONNECTING</span>
+        <span id="server-pill-text">GLOBAL SERVER v8.1 3D · CONNECTING</span>
       </div>
 
       <div class="logo-badge" aria-hidden="true">◎</div>
-      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.0 3D</span></h1>
+      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.1 3D</span></h1>
       <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">3D 防抖羅盤 · 獨立合成槍聲 · 滾輪測距火箭 · 省流量同步</p>
+      <p class="brand-meta">3D 防抖羅盤 · 暗黑戰術地圖 · 獨立合成槍聲 · 滾輪火箭</p>
 
       <div id="mock-box" class="mock-box checking">
         <div class="mock-info">
@@ -37,10 +38,10 @@
       <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
 
       <ul class="rule-list">
+        <li><b>戰術地圖：</b>點擊左上角雷達或右上角 <b>🗺️</b> 展開暗黑街道圖（支援點擊量距與火箭落點設定）。</li>
         <li><b>雙重防禦：</b>左側長壓防爆盾（300 護盾、破甲 5 分鐘重置、僅限手槍）；中間保護裝置免疫傷害並鎖定開火／煙閃／火箭。</li>
-        <li><b>護盾懲罰：</b>射中敵方玩家 1 槍鎖定保護裝置 3 分鐘；擊殺敵方鎖定 5 分鐘。</li>
-        <li><b>5 大槍械：</b>手槍 100m、衝鋒槍 200m（高射速大散佈）、輕機槍 300m、步槍 400m、狙擊槍 800m（軍械庫可試聽切換槍聲風格）。</li>
-        <li><b>火箭與投擲：</b>火箭改為拿取裝備＋滾輪調整 <b>0～300m</b>（15m 內會誤傷自己）；煙霧／閃光投出後 <b>1 秒延遲引爆</b>。</li>
+        <li><b>5 大槍械：</b>手槍 100m、衝鋒槍 200m、輕機槍 300m、步槍 400m、狙擊槍 800m（軍械庫可試聽切換槍聲風格）。</li>
+        <li><b>火箭與投擲：</b>火箭改為拿取裝備＋滾輪調整 <b>0～300m</b>（15m 內誤傷自己）；煙霧／閃光投出後 <b>1 秒延遲引爆</b>。</li>
       </ul>
     </div>
   </main>
@@ -64,6 +65,34 @@
 
     <div id="shield-banner" class="shield-banner hidden">🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭</div>
     <div id="toast-box" class="toast-box"></div>
+
+    <!-- 全螢幕戰術地圖層（點擊雷達或 🗺️ 展開） -->
+    <section id="map-overlay" class="map-overlay hidden" aria-label="戰術大地圖">
+      <div class="map-topbar">
+        <div class="map-title-group">
+          <b>🗺️ 戰術地圖</b>
+          <span id="map-gps-info" class="map-gps-info">GPS --</span>
+        </div>
+        <button id="btn-map-close" type="button" class="btn-mini accent">✕ 返回戰場</button>
+      </div>
+      <button id="map-alert-banner" type="button" class="map-alert-banner hidden">⚠️ 遭受攻擊！點此立即返回戰場</button>
+      <div id="tac-map" class="tac-map"></div>
+      <div class="map-bottombar">
+        <div id="map-dist-info" class="map-dist-info">點擊地圖可量距（拿火箭時自動帶入射距）</div>
+        <div class="map-ctrl-row">
+          <button id="btn-map-follow" type="button" class="map-ctrl-btn active">🔒 跟隨：開</button>
+          <button id="btn-map-center" type="button" class="map-ctrl-btn">🎯 置中</button>
+          <button id="btn-map-style" type="button" class="map-ctrl-btn">☀️ 街道</button>
+        </div>
+        <div class="map-legend">
+          <span><i class="lg-dot self"></i>自己</span>
+          <span><i class="lg-dot enemy"></i>敵人</span>
+          <span><i class="lg-dot shield"></i>護盾</span>
+          <span><i class="lg-dot med"></i>醫療包</span>
+          <span><i class="lg-dot rocket"></i>火箭圈</span>
+        </div>
+      </div>
+    </section>
 
     <!-- 火箭滾輪測距面板（拿取火箭時顯示） -->
     <aside id="rocket-wheel-panel" class="rocket-wheel-panel hidden" aria-label="火箭射擊距離滾輪">
@@ -90,12 +119,12 @@
       </div>
 
       <div class="hud-upper-row">
-        <!-- 左側：雷達 + 純透明資訊 -->
+        <!-- 左側：雷達（點擊展開大地圖） + 純透明資訊 -->
         <div class="top-left-col">
-          <div id="radar-wrap" class="radar-wrap">
+          <div id="radar-wrap" class="radar-wrap" role="button" tabindex="0" title="點擊展開戰術大地圖">
             <canvas id="radar-canvas" width="116" height="116"></canvas>
           </div>
-          <div id="radar-tag" class="radar-tag">RADAR 300m</div>
+          <div id="radar-tag" class="radar-tag">RADAR 300m · 地圖</div>
 
           <div class="player-bare">
             <div class="player-bare-row">
@@ -111,7 +140,7 @@
           </div>
         </div>
 
-        <!-- 右側：功能鍵 + 樓層 / 校準 / 設定 -->
+        <!-- 右側：功能鍵 + 樓層 / 地圖 / 校準 / 設定 -->
         <div class="top-right-col">
           <div class="btn-row">
             <button id="btn-armory" type="button" class="pill-btn">🔫 軍械</button>
@@ -124,6 +153,7 @@
               <span id="hud-floor">1F</span>
               <button id="btn-floor-up" type="button">+</button>
             </div>
+            <button id="btn-map" type="button" class="icon-btn" title="戰術地圖">🗺️</button>
             <button id="btn-calib" type="button" class="icon-btn" title="面對面羅盤校準">🧭</button>
             <button id="btn-settings" type="button" class="icon-btn" title="設定">⚙️</button>
           </div>
@@ -290,6 +320,7 @@
     </div>
   </div>
 
-  <script type="module" src="game.js?v=8.0"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="game.js?v=8.1"></script>
 </body>
 </html>
