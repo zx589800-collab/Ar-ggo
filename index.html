@@ -3,23 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v8.2 3D</title>
+  <title>GLOBAL AR HUNT v8.3 3D</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=8.2" />
+  <link rel="stylesheet" href="style.css?v=8.3" />
 </head>
 <body>
-  <!-- 登入畫面 -->
   <main id="login-screen" class="screen active">
     <div class="login-card">
       <div id="server-pill" class="server-pill">
         <span class="dot"></span>
-        <span id="server-pill-text">GLOBAL SERVER v8.2 3D · CONNECTING</span>
+        <span id="server-pill-text">GLOBAL SERVER v8.3 3D · CONNECTING</span>
       </div>
 
       <div class="logo-badge" aria-hidden="true">◎</div>
-      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.2 3D</span></h1>
+      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.3 3D</span></h1>
       <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">雙幣戰術商店 · 暗黑地圖 · 獨立合成槍聲 · 滾輪火箭</p>
+      <p class="brand-meta">防作弊保護 · 雙幣商店 · 暗黑地圖 · 滾輪火箭</p>
 
       <div id="mock-box" class="mock-box checking">
         <div class="mock-info">
@@ -39,19 +38,17 @@
 
       <ul class="rule-list">
         <li><b>新用戶禮：</b>首次上線送 <b>500 遊戲幣</b>（綁定帳號限領 1 次），商店每日簽到再送 100 幣。</li>
-        <li><b>雙重防禦：</b>左側長壓防爆盾（300 護盾、<b>破甲 2 分鐘重置</b>、僅限手槍；1～299 時可用抗彈板補 100）。</li>
-        <li><b>戰術補給：</b>點擊槍械列上方 <b>🎒 補給</b> 可快速使用抗彈板、恢復針劑與腎上腺素 A/B/C（同時限 1 種，30s 生效 / 15s 冷卻）。</li>
-        <li><b>地圖與火箭：</b>點左上雷達或 <b>🗺️</b> 開啟暗黑地圖；火箭拿取後滾輪調整 <b>0～300m</b>（15m 內誤傷自己）。</li>
+        <li><b>安全與防作弊：</b>時速 <b>≥ 60 km/h</b> 自動進入行車鎖槍（不計違規）；異常瞬移或假定位警告鎖槍，滿 3 次強制踢出。</li>
+        <li><b>雙重防禦：</b>長壓防爆盾（300 護盾、<b>破甲 2 分鐘重置</b>、僅限手槍；1～299 可用抗彈板補 100）。</li>
+        <li><b>戰術補給：</b>點 <b>🎒 補給</b> 使用抗彈板、恢復針劑與腎上腺素 A/B/C（同時限 1 種，30s 生效 / 15s 冷卻）。</li>
       </ul>
     </div>
   </main>
 
-  <!-- 遊戲主畫面 -->
   <section id="game-screen" class="screen">
     <video id="cam-video" autoplay playsinline muted></video>
     <canvas id="ar-canvas"></canvas>
 
-    <!-- 狀態濾鏡層 -->
     <div id="riot-overlay" class="overlay-fx"></div>
     <div id="smoke-fog-overlay" class="overlay-fx"></div>
     <div id="flash-overlay" class="overlay-fx"></div>
@@ -64,9 +61,9 @@
     </div>
 
     <div id="shield-banner" class="shield-banner hidden">🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭</div>
+    <div id="ac-banner" class="ac-banner hidden"></div>
     <div id="toast-box" class="toast-box"></div>
 
-    <!-- 全螢幕戰術地圖層 -->
     <section id="map-overlay" class="map-overlay hidden" aria-label="戰術大地圖">
       <div class="map-topbar">
         <div class="map-title-group">
@@ -94,7 +91,6 @@
       </div>
     </section>
 
-    <!-- 火箭滾輪測距面板 -->
     <aside id="rocket-wheel-panel" class="rocket-wheel-panel hidden" aria-label="火箭射擊距離滾輪">
       <div class="rw-head">
         <span class="rw-tag">🚀 射距</span>
@@ -110,10 +106,8 @@
       <button id="rw-btn-cancel" type="button" class="rw-cancel-btn">收起</button>
     </aside>
 
-    <!-- 頂部 HUD（兩欄並排：左置頂雷達 / 右縮短狀態框＋按鈕） -->
     <header class="hud-top">
       <div class="hud-upper-row">
-        <!-- 左側：置頂圓形雷達 + 緊湊資訊列（含同行藥劑狀態） -->
         <div class="top-left-col">
           <div id="radar-wrap" class="radar-wrap" role="button" tabindex="0" title="點擊展開戰術大地圖">
             <canvas id="radar-canvas" width="116" height="116"></canvas>
@@ -135,7 +129,6 @@
           </div>
         </div>
 
-        <!-- 右側：縮短版狀態膠囊 + 功能鍵 + 樓層 / 地圖 / 校準 / 設定 -->
         <div class="top-right-col">
           <div class="status-bar compact">
             <span id="hud-gps">GPS --</span>
@@ -161,20 +154,16 @@
       </div>
     </header>
 
-    <!-- 底部 HUD -->
     <footer class="hud-bottom">
       <button id="btn-pickup-med" type="button" class="pickup-btn hidden">＋ 拾取醫療包 (+40 HP · +10幣)</button>
 
-      <!-- 可收合戰術補給快捷列 -->
       <div class="supply-dock">
         <button id="btn-toggle-supply" type="button" class="supply-toggle">🎒 補給 ▸</button>
         <div id="supply-strip" class="supply-strip hidden"></div>
       </div>
 
-      <!-- 壓扁版 5 格槍械列（僅顯示槍名與射程） -->
       <div id="weapon-strip" class="weapon-strip"></div>
 
-      <!-- 三欄操作列 -->
       <div class="controls-grid">
         <div class="ctrl-left">
           <div id="riot-pill" class="riot-pill">🛡️ 300/300</div>
@@ -205,7 +194,6 @@
       </div>
     </footer>
 
-    <!-- 陣亡畫面 -->
     <div id="death-overlay" class="death-overlay hidden">
       <div class="death-card">
         <h2>💀 你已被擊倒</h2>
@@ -215,9 +203,7 @@
     </div>
   </section>
 
-  <!-- 彈窗遮罩 -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
-    <!-- 軍械庫與槍聲試聽 -->
     <div id="modal-armory" class="modal hidden">
       <div class="modal-head">
         <h3>🔫 軍械庫與槍聲試聽</h3>
@@ -232,7 +218,6 @@
       </div>
     </div>
 
-    <!-- 雙頁籤商店 -->
     <div id="modal-shop" class="modal hidden">
       <div class="modal-head">
         <h3>🛒 戰術補給商店</h3>
@@ -243,7 +228,6 @@
         <button id="tab-shop-pts" type="button" class="shop-tab">🏆 積分商店</button>
       </div>
       <div class="modal-body">
-        <!-- 遊戲幣商店頁籤 -->
         <div id="shop-panel-coins" class="shop-panel">
           <div class="coin-banner">
             <div>
@@ -256,7 +240,6 @@
           <div id="coin-shop-list" class="shop-list"></div>
         </div>
 
-        <!-- 積分商店頁籤 -->
         <div id="shop-panel-pts" class="shop-panel hidden">
           <div class="shop-balance">目前積分：🏆 <b id="shop-pts">0</b> 點（擊殺真人 +1 分 / +30 幣）</div>
           <div class="shop-item">
@@ -277,7 +260,6 @@
       </div>
     </div>
 
-    <!-- 排行榜 -->
     <div id="modal-rank" class="modal hidden">
       <div class="modal-head">
         <h3>🏆 全球戰績排行（60s 快取）</h3>
@@ -286,10 +268,9 @@
       <div id="rank-list" class="modal-body"></div>
     </div>
 
-    <!-- 設定 -->
     <div id="modal-settings" class="modal hidden">
       <div class="modal-head">
-        <h3>⚙️ 系統與省流量設定</h3>
+        <h3>⚙️ 系統與防作弊狀態</h3>
         <button type="button" class="modal-close" data-close="1">✕</button>
       </div>
       <div class="modal-body">
@@ -325,6 +306,9 @@
         </div>
 
         <div class="stats-box">
+          <div>目前判定時速：<b id="set-ac-speed">0 km/h</b>（≥60 鎖槍）</div>
+          <div>防作弊狀態：<b id="set-ac-status">正常</b></div>
+          <div>伺服器時間校正：<b id="set-ac-clock">待校正</b></div>
           <div>已跳過冗餘上傳：<b id="stat-skipped">0</b> 次</div>
           <div>已合併連發命中：<b id="stat-batched">0</b> 次</div>
           <div>已過濾高誤差 GPS：<b id="stat-gps-drop">0</b> 次</div>
@@ -336,7 +320,6 @@
       </div>
     </div>
 
-    <!-- 面對面校準選擇 -->
     <div id="modal-calib" class="modal hidden">
       <div class="modal-head">
         <h3>🧭 選擇你正對準的目標</h3>
@@ -347,6 +330,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="game.js?v=8.2"></script>
+  <script type="module" src="game.js?v=8.3"></script>
 </body>
 </html>
