@@ -27,7 +27,7 @@ import {
 } from "./party.js?v=8.4";
 
 import {
-  SITE_TRIGGER_M, AIRDROP_TRIGGER_M, AIRDROP_LOOT_M,
+  SITE_TRIGGER_M, MOB_LEASH_M, AIRDROP_TRIGGER_M, AIRDROP_LOOT_M,
   DUNGEON_MODES, SITE_COLORS, initDungeon, getDungeonStats, refreshNearbyParkSites,
   setTestSiteEnabled, setTestSiteVariant, getTestSiteVariant, clearTestSiteCooldown,
   spawnAirdropNow, removeActiveAirdrop, stepAirdropSpawner,
@@ -36,7 +36,7 @@ import {
   getSiteStatus, tryClaimSiteSlot, releaseSiteSlot,
   buildDungeonMapMarkers, buildWaveMobs, buildBossSummonMobs,
   rollRandomDropItems, getModeReward,
-} from "./dungeon.js?v=8.5.4";
+} from "./dungeon.js?v=8.5.5";
 
 import { drawPixelMob } from "./sprites.js?v=8.5";
 
@@ -1204,9 +1204,10 @@ function stepDungeonAi(now, dt) {
   let anyUltCharging = false;
 
   for (let i = state.dungeonEnemies.length - 1; i >= 0; i--) {
+    if (!state.inDungeon || !state.dungeon) return;
     const mob = state.dungeonEnemies[i];
-    if (mob.hp <= 0) {
-      state.dungeonEnemies.splice(i, 1);
+    if (!mob || mob.hp <= 0) {
+      if (mob) state.dungeonEnemies.splice(i, 1);
       continue;
     }
 
@@ -1239,6 +1240,7 @@ function stepDungeonAi(now, dt) {
           weaponName: "首領重擊",
           isMob: true,
         });
+        if (!state.inDungeon || !state.dungeon) return;
         mob.nextUltAt = now + 15000;
       } else if (mob.chargeEndAt && now < mob.chargeEndAt) {
         anyUltCharging = true;
@@ -1250,13 +1252,17 @@ function stepDungeonAi(now, dt) {
       }
     }
 
-    // 移動靠近玩家
-    if (d > mob.stopDist) {
+    // 移動靠近玩家（射手 speed=0 定點架槍；其餘受 35m 據點拴繩限制）
+    if (mob.speed > 0 && d > mob.stopDist) {
       const step = Math.min(d - mob.stopDist, mob.speed * dt);
       if (step > 0) {
         const nextPos = offsetLatLng(mob.lat, mob.lng, step, br);
-        mob.lat = nextPos.lat;
-        mob.lng = nextPos.lng;
+        const curSiteDist = distMeters(dg.site.lat, dg.site.lng, mob.lat, mob.lng);
+        const nextSiteDist = distMeters(dg.site.lat, dg.site.lng, nextPos.lat, nextPos.lng);
+        if (nextSiteDist <= MOB_LEASH_M || nextSiteDist < curSiteDist) {
+          mob.lat = nextPos.lat;
+          mob.lng = nextPos.lng;
+        }
       }
     }
 
@@ -1270,8 +1276,11 @@ function stepDungeonAi(now, dt) {
         weaponName: "副本武器",
         isMob: true,
       });
+      if (!state.inDungeon || !state.dungeon) return;
     }
   }
+
+  if (!state.inDungeon || !state.dungeon) return;
 
   if ($("boss-warn-banner")) {
     $("boss-warn-banner").classList.toggle("hidden", !anyUltCharging);
