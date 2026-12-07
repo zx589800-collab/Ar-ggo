@@ -617,7 +617,8 @@ function computeCompassFromEuler(alpha, beta, gamma) {
   const Vz = -cX * cY;
   let heading = toDeg(Math.atan2(Vx, Vy));
   if (heading < 0) heading += 360;
-  const pitch = toDeg(Math.asin(clamp(-Vz, -1, 1)));
+  // 修正垂直仰角正負號：鏡頭往上抬為正、往下壓為負
+  const pitch = toDeg(Math.asin(clamp(Vz, -1, 1)));
   return { heading, pitch };
 }
 
