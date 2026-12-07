@@ -1,5 +1,6 @@
 // ==========================================================
-// GLOBAL AR HUNT v7.9.1 3D - 模組化主邏輯（修復防多重登入）
+// GLOBAL AR HUNT v8.0 3D
+// 獨立合成槍聲與試聽面板 + 火箭拿取/滾輪測距(0~300m)/過近誤傷
 // ==========================================================
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
@@ -10,7 +11,7 @@ const FIREBASE_CONFIG = {
   appId: "1:706225586807:web:af7f6e44acd6e60a8afc72",
 };
 
-const VERSION = "v7.9.1 3D";
+const VERSION = "v8.0 3D";
 const RADAR_RANGE_M = 300;
 const RESPAWN_MS = 5 * 60 * 1000;
 const SHIELD_HIT_LOCK_MS = 3 * 60 * 1000;
@@ -25,6 +26,12 @@ const SMOKE_DURATION_MS = 14000;
 const ROCKET_COST = 10;
 const REVIVE_COST = 50;
 const ROCKET_DAMAGE = 90;
+const ROCKET_MIN_SPLASH = 35;
+const ROCKET_BLAST_M = 15; // 15m 內爆炸傷害（含誤傷自己）
+const ROCKET_MIN_M = 0;
+const ROCKET_MAX_M = 300;
+const ROCKET_WHEEL_STEP = 5;
+const ROCKET_ITEM_H = 28;
 const MEDKIT_PICKUP_M = 5;
 const MEDKIT_HEAL = 40;
 const ACTIVE_WINDOW_MS = 90000;
@@ -35,6 +42,13 @@ const RANK_CACHE_MS = 60000;
 const FOV_H_DEG = 58;
 const FOV_V_DEG = 46;
 const SESSION_STORAGE_KEY = "ar_active_session";
+const SOUND_STYLE_KEY = "ar_sound_style";
+
+const SOUND_STYLES = [
+  { id: "tactical", label: "寫實" },
+  { id: "suppressed", label: "消音" },
+  { id: "heavy", label: "重砲" },
+];
 
 const WEAPONS = [
   { id: "pistol", name: "手槍", range: 100, mag: 15, reloadMs: 1200, fireMs: 220, auto: false, minDmg: 1, maxDmg: 30, scopes: [1], baseSpread: 1.6, perShot: 1.9, maxSpread: 6.2, recover: 16 },
@@ -75,6 +89,7 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 // ── 遊戲狀態 ──
+const savedStyle = localStorage.getItem(SOUND_STYLE_KEY);
 const state = {
   inGame: false,
   mockPassed: false,
@@ -109,6 +124,13 @@ const state = {
   firing: false,
   firePointerId: null,
   lastFireMs: 0,
+  // 火箭拿取與滾輪測距
+  rocketEquipped: false,
+  rocketDist: 30,
+  wheelSyncGuardUntil: 0,
+  // 音效風格
+  soundStyle: SOUND_STYLES.some((s) => s.id === savedStyle) ? savedStyle : "tactical",
+  // 投擲物
   flashCount: GRENADE_MAX,
   smokeCount: GRENADE_MAX,
   flashRespawnAt: 0,
@@ -124,11 +146,13 @@ const state = {
   sensorSrc: "待啟動",
   hasAbsOrient: false,
   sensorsBound: false,
-  enemies: new Map(), // uid -> data + lerped lat/lng
+  enemies: new Map(),
   targetsEnabled: false,
   targets: [],
   medkits: [],
   flyingGrenades: [],
+  flyingRockets: [],
+  explosions: [],
   smokes: [],
   tracers: [],
   flashAlpha: 0,
@@ -177,11 +201,18 @@ function bearingDeg(lat1, lng1, lat2, lng2) {
 }
 
 function offsetLatLng(lat, lng, distM, bearDeg) {
+  if (distM <= 0) return { lat, lng };
   const R = 6371000;
   const br = toRad(bearDeg);
   const dLat = (distM * Math.cos(br)) / R;
   const dLng = (distM * Math.sin(br)) / (R * Math.cos(toRad(lat)));
   return { lat: lat + toDeg(dLat), lng: lng + toDeg(dLng) };
+}
+
+function calcRocketDamage(distM) {
+  if (distM > ROCKET_BLAST_M) return 0;
+  const ratio = clamp(1 - distM / ROCKET_BLAST_M, 0, 1);
+  return Math.round(ROCKET_MIN_SPLASH + (ROCKET_DAMAGE - ROCKET_MIN_SPLASH) * ratio);
 }
 
 function fmtMMSS(ms) {
@@ -206,52 +237,266 @@ function showToast(text, duration = 2000) {
   setTimeout(() => el.remove(), duration);
 }
 
-// ── 簡易 Web Audio 戰術音效 ──
+// ── 升級版 Web Audio 程式合成槍聲引擎（預建白噪音＋防破音壓縮器） ──
 let audioCtx = null;
-function playTone(type) {
+let masterOut = null;
+let noiseBuffer = null;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    audioCtx = new Ctx();
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.knee.value = 18;
+    comp.ratio.value = 6;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    comp.connect(audioCtx.destination);
+    masterOut = comp;
+
+    // 預先產生 1.5 秒白噪音 Buffer，連發零延遲
+    const len = Math.floor(audioCtx.sampleRate * 1.5);
+    noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+
+function playNoiseBurst(ctx, t, dur, filterType, freqStart, freqEnd, q, peakGain) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  const flt = ctx.createBiquadFilter();
+  flt.type = filterType;
+  flt.Q.setValueAtTime(q, t);
+  flt.frequency.setValueAtTime(Math.max(40, freqStart), t);
+  flt.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peakGain, t + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(flt);
+  flt.connect(g);
+  g.connect(masterOut);
+  src.start(t);
+  src.stop(t + dur + 0.02);
+}
+
+function playOscPunch(ctx, t, dur, type, fStart, fEnd, peakGain) {
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(fStart, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(18, fEnd), t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(peakGain, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g);
+  g.connect(masterOut);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+}
+
+function playGunSound(weaponId, styleOverride) {
   try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    if (type === "shot") {
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(190, now);
-      osc.frequency.exponentialRampToValueAtTime(48, now + 0.07);
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-      osc.start(now); osc.stop(now + 0.08);
-    } else if (type === "throw") {
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
-      gain.gain.setValueAtTime(0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      osc.start(now); osc.stop(now + 0.15);
-    } else if (type === "flash") {
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(2800, now);
-      gain.gain.setValueAtTime(0.22, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
-      osc.start(now); osc.stop(now + 1.4);
-    } else if (type === "boom") {
-      osc.type = "square";
-      osc.frequency.setValueAtTime(110, now);
-      osc.frequency.exponentialRampToValueAtTime(28, now + 0.35);
-      gain.gain.setValueAtTime(0.24, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-      osc.start(now); osc.stop(now + 0.36);
-    } else if (type === "hit") {
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(920, now);
-      gain.gain.setValueAtTime(0.1, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-      osc.start(now); osc.stop(now + 0.05);
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const style = styleOverride || state.soundStyle;
+    const isSup = style === "suppressed";
+    const isHeavy = style === "heavy";
+    const bassBoost = isHeavy ? 1.45 : (isSup ? 0.55 : 1);
+    const freqScale = isSup ? 0.52 : (isHeavy ? 0.78 : 1);
+    const tailScale = isSup ? 0.6 : (isHeavy ? 1.38 : 1);
+
+    if (weaponId === "pistol") {
+      playNoiseBurst(ctx, t, 0.095 * tailScale, "bandpass", 2400 * freqScale, 620 * freqScale, isSup ? 1.4 : 0.7, isSup ? 0.24 : 0.42);
+      playOscPunch(ctx, t, 0.075, "triangle", 250 * freqScale, 68, 0.28 * bassBoost);
+      if (isSup) playOscPunch(ctx, t + 0.025, 0.025, "square", 950, 420, 0.07);
+    } else if (weaponId === "smg") {
+      // 高射速連發不刺耳
+      playNoiseBurst(ctx, t, 0.062 * tailScale, "bandpass", 1550 * freqScale, 460 * freqScale, isSup ? 1.6 : 0.9, isSup ? 0.18 : 0.28);
+      playOscPunch(ctx, t, 0.052, "triangle", 190 * freqScale, 58, 0.2 * bassBoost);
+    } else if (weaponId === "rifle") {
+      playNoiseBurst(ctx, t, 0.16 * tailScale, "lowpass", 3600 * freqScale, 380 * freqScale, 0.6, isSup ? 0.26 : 0.52);
+      playNoiseBurst(ctx, t, 0.045, "highpass", isSup ? 900 : 1800, 900, 0.8, isSup ? 0.08 : 0.22);
+      playOscPunch(ctx, t, 0.11, "sawtooth", 175 * freqScale, 42, 0.3 * bassBoost);
+    } else if (weaponId === "lmg") {
+      playNoiseBurst(ctx, t, 0.2 * tailScale, "lowpass", 2500 * freqScale, 260 * freqScale, 0.7, isSup ? 0.28 : 0.58);
+      playOscPunch(ctx, t, 0.13, "sawtooth", 142 * freqScale, 32, 0.36 * bassBoost);
+      // 金屬機匣敲擊感
+      playOscPunch(ctx, t + 0.015, 0.035, "square", 720, 260, 0.09);
+    } else if (weaponId === "sniper") {
+      playNoiseBurst(ctx, t, 0.42 * tailScale, "lowpass", 4600 * freqScale, 170, 0.5, isSup ? 0.35 : 0.78);
+      playOscPunch(ctx, t, 0.24 * tailScale, "sine", 150, 24, 0.52 * bassBoost);
+      playOscPunch(ctx, t, 0.12, "sawtooth", 210 * freqScale, 45, 0.32 * bassBoost);
+      // 遠距回響
+      if (!isSup) {
+        playNoiseBurst(ctx, t + 0.11, 0.26 * tailScale, "bandpass", 920, 240, 0.8, 0.2);
+        playNoiseBurst(ctx, t + 0.24, 0.32 * tailScale, "lowpass", 520, 140, 0.7, 0.12);
+      }
+      // 拉栓機械聲
+      playOscPunch(ctx, t + 0.46, 0.03, "triangle", 1150, 620, 0.08);
+      playOscPunch(ctx, t + 0.58, 0.035, "triangle", 760, 1320, 0.09);
+    } else if (weaponId === "rocket_launch") {
+      // 火箭筒點火 + 噴射尾焰 Whoosh
+      playOscPunch(ctx, t, 0.16, "sine", 130, 38, 0.42 * bassBoost);
+      playNoiseBurst(ctx, t, 0.48, "bandpass", 360, 1350, 1.1, 0.44);
+      playNoiseBurst(ctx, t + 0.14, 0.38, "lowpass", 1100, 220, 0.7, 0.28);
+    } else if (weaponId === "rocket_boom") {
+      playNoiseBurst(ctx, t, 0.75 * tailScale, "lowpass", 1150, 58, 0.6, 0.85);
+      playOscPunch(ctx, t, 0.48, "sine", 95, 19, 0.62 * bassBoost);
+      playOscPunch(ctx, t, 0.22, "square", 72, 22, 0.22);
     }
   } catch (_) {}
+}
+
+function playTone(type) {
+  try {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (type === "throw") {
+      playOscPunch(ctx, now, 0.14, "triangle", 340, 140, 0.16);
+    } else if (type === "flash") {
+      playOscPunch(ctx, now, 1.35, "sine", 2850, 2600, 0.24);
+      playNoiseBurst(ctx, now, 0.22, "highpass", 1600, 600, 0.6, 0.4);
+    } else if (type === "boom") {
+      playGunSound("rocket_boom");
+    } else if (type === "hit") {
+      playOscPunch(ctx, now, 0.055, "sine", 980, 720, 0.14);
+    } else if (type === "tick") {
+      playOscPunch(ctx, now, 0.02, "triangle", 640, 480, 0.06);
+    }
+  } catch (_) {}
+}
+
+function setSoundStyle(styleId) {
+  if (!SOUND_STYLES.some((s) => s.id === styleId)) return;
+  state.soundStyle = styleId;
+  localStorage.setItem(SOUND_STYLE_KEY, styleId);
+  if ($("sel-sound-style")) $("sel-sound-style").value = styleId;
+  renderArmoryStylePills();
+}
+
+function renderArmoryStylePills() {
+  const wrap = $("armory-sound-styles");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  SOUND_STYLES.forEach((s) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "style-pill" + (state.soundStyle === s.id ? " active" : "");
+    b.textContent = s.label;
+    b.addEventListener("click", () => {
+      setSoundStyle(s.id);
+      playGunSound(WEAPONS[state.weaponIdx].id, s.id);
+    });
+    wrap.appendChild(b);
+  });
+}
+
+// ── 火箭滾輪測距器（0 ~ 300m，上 300 下 0） ──
+function initRocketWheel() {
+  const wheel = $("rocket-wheel");
+  if (!wheel) return;
+  wheel.innerHTML = "";
+  const topSp = document.createElement("div");
+  topSp.className = "rw-spacer";
+  wheel.appendChild(topSp);
+
+  for (let d = ROCKET_MAX_M; d >= ROCKET_MIN_M; d -= ROCKET_WHEEL_STEP) {
+    const item = document.createElement("div");
+    item.className = "rw-item" + (d <= ROCKET_BLAST_M ? " danger" : "");
+    item.dataset.dist = String(d);
+    item.textContent = `${d}m`;
+    item.addEventListener("click", () => setRocketDist(d, true));
+    wheel.appendChild(item);
+  }
+
+  const botSp = document.createElement("div");
+  botSp.className = "rw-spacer";
+  wheel.appendChild(botSp);
+
+  let lastSnapped = -1;
+  wheel.addEventListener("scroll", () => {
+    if (Date.now() < state.wheelSyncGuardUntil) return;
+    const idx = Math.round(wheel.scrollTop / ROCKET_ITEM_H);
+    const totalSteps = (ROCKET_MAX_M - ROCKET_MIN_M) / ROCKET_WHEEL_STEP;
+    const clampedIdx = clamp(idx, 0, totalSteps);
+    const dist = ROCKET_MAX_M - clampedIdx * ROCKET_WHEEL_STEP;
+    if (dist !== lastSnapped) {
+      lastSnapped = dist;
+      state.rocketDist = dist;
+      updateRocketWheelVisual();
+      playTone("tick");
+    }
+  }, { passive: true });
+
+  // 支援電腦滑鼠滾輪逐格微調
+  wheel.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? ROCKET_WHEEL_STEP : -ROCKET_WHEEL_STEP;
+    setRocketDist(state.rocketDist + delta, true);
+  }, { passive: false });
+
+  setRocketDist(state.rocketDist, true);
+}
+
+function setRocketDist(val, syncScroll = true) {
+  state.rocketDist = clamp(Math.round(val), ROCKET_MIN_M, ROCKET_MAX_M);
+  updateRocketWheelVisual();
+  if (syncScroll) {
+    const wheel = $("rocket-wheel");
+    if (wheel) {
+      const idx = (ROCKET_MAX_M - state.rocketDist) / ROCKET_WHEEL_STEP;
+      state.wheelSyncGuardUntil = Date.now() + 180;
+      wheel.scrollTo({ top: idx * ROCKET_ITEM_H, behavior: "auto" });
+    }
+  }
+}
+
+function updateRocketWheelVisual() {
+  const panel = $("rocket-wheel-panel");
+  const isDanger = state.rocketDist <= ROCKET_BLAST_M;
+  panel?.classList.toggle("danger", isDanger);
+  if ($("rw-readout")) $("rw-readout").textContent = `${state.rocketDist}m`;
+  $("rw-warn")?.classList.toggle("hidden", !isDanger);
+
+  const wheel = $("rocket-wheel");
+  if (wheel) {
+    const nearest = Math.round(state.rocketDist / ROCKET_WHEEL_STEP) * ROCKET_WHEEL_STEP;
+    wheel.querySelectorAll(".rw-item").forEach((el) => {
+      el.classList.toggle("selected", Number(el.dataset.dist) === nearest);
+    });
+  }
+  if (state.rocketEquipped && $("fire-sub")) {
+    $("fire-sub").textContent = isDanger ? `⚠️ ${state.rocketDist}m 自傷` : `發射 (${state.rocketDist}m)`;
+  }
+}
+
+function toggleRocketEquip(forceOff = false) {
+  const now = Date.now();
+  if (forceOff || state.rocketEquipped) {
+    state.rocketEquipped = false;
+    updateWeaponStrip();
+    updateHudDom();
+    return;
+  }
+  if (now < state.deadUntil) return;
+  if (state.shieldOn) { showToast("🛡️ 保護裝置開啟時無法裝備火箭"); return; }
+  if (state.riotActive) { showToast("🛡️ 舉盾時僅限使用手槍"); return; }
+  if (state.rockets <= 0) { showToast("🚀 沒有火箭彈，請至商店購買"); return; }
+
+  state.rocketEquipped = true;
+  state.firing = false;
+  state.scopeIdx = 0;
+  updateWeaponStrip();
+  updateHudDom();
+  setRocketDist(state.rocketDist, true);
+  showToast("🚀 已拿取火箭筒！滑動右側滾輪調整射距，按 LAUNCH 發射", 2000);
 }
 
 // ── 1. 獨立反假造定位檢測（4 秒強制逾時，絕不卡死） ──
@@ -340,7 +585,7 @@ async function initFirebase() {
   if (!FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("PASTE_")) {
     pill?.classList.add("error");
     if (txt) txt.textContent = `GLOBAL SERVER ${VERSION} · 尚未填入 FIREBASE 金鑰`;
-    reportBootError("請在 game.js 最上方填入原本 index.html 的 apiKey / messagingSenderId / appId");
+    reportBootError("請在 game.js 最上方填入 Firebase 金鑰");
     return;
   }
 
@@ -511,7 +756,7 @@ function attachListeners() {
   const { collection, query, where, onSnapshot, deleteDoc, doc } = state.fb;
   const cutoff = Date.now() - ACTIVE_WINDOW_MS;
 
-  // 0) 專屬防多重登入監聽（只監聽自己這筆文件，略過本地快取與待寫入）
+  // 0) 專屬防多重登入監聽
   const selfRef = doc(state.db, "players", state.uid);
   state.unsubs.push(onSnapshot(selfRef, (snap) => {
     if (!state.inGame || !snap.exists() || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
@@ -552,7 +797,7 @@ function attachListeners() {
     });
   }, () => {}));
 
-  // 3) 區域事件（僅抓登入前 18 秒內，0 舊檔讀取）
+  // 3) 區域事件（僅抓登入前 18 秒內）
   const evCutoff = state.loginTs - 18000;
   const qEvents = query(collection(state.db, "events"), where("ts", ">=", evCutoff));
   state.unsubs.push(onSnapshot(qEvents, (snap) => {
@@ -658,13 +903,18 @@ function applyIncomingHit(hit) {
   if (dmg > 0) {
     state.hp = Math.max(0, state.hp - dmg);
     state.hurtAlpha = 0.85;
+    if (hit.isSelf && state.hp > 0) {
+      showToast(`💥 火箭過近誤傷自己 -${dmg} HP！`, 1800);
+    }
     if (state.hp <= 0) {
       state.deaths += 1;
       state.deadUntil = now + RESPAWN_MS;
       state.shieldOn = false;
+      state.rocketEquipped = false;
       releaseRiotShield();
-      showToast(`💀 你被 ${hit.fromName || "敵人"} 擊倒！`);
-      if (hit.from) {
+      showToast(hit.isSelf ? "💀 你被自己的火箭炸倒了！" : `💀 你被 ${hit.fromName || "敵人"} 擊倒！`);
+      // 自傷不給自己加擊殺分
+      if (!hit.isSelf && hit.from && hit.from !== state.uid) {
         sendHitDoc(hit.from, 0, "__KILL_CONFIRM__");
       }
     }
@@ -673,7 +923,7 @@ function applyIncomingHit(hit) {
   syncSelf(true);
 }
 
-// ── 5. 投擲物（1 秒延遲引爆 + 拋物線） ──
+// ── 5. 投擲物（1 秒延遲引爆）與火箭發射／引爆 ──
 function throwGrenade(type) {
   const now = Date.now();
   if (state.shieldOn) { showToast("🛡️ 保護裝置開啟時無法使用戰術裝備"); return; }
@@ -708,13 +958,93 @@ function throwGrenade(type) {
   updateHudDom();
 }
 
+function launchEquippedRocket() {
+  const now = Date.now();
+  if (state.shieldOn) { showToast("🛡️ 保護裝置開啟時無法發射火箭"); return; }
+  if (now < state.deadUntil) return;
+  if (state.rockets <= 0) {
+    state.rocketEquipped = false;
+    showToast("🚀 沒有火箭彈，請至商店購買");
+    updateHudDom();
+    return;
+  }
+
+  state.rockets -= 1;
+  const dist = state.rocketDist;
+  const dest = offsetLatLng(state.lat, state.lng, dist, state.heading);
+  const flightMs = dist <= 2 ? 120 : clamp(Math.round((dist / 180) * 1000), 180, 950);
+  const detonateAt = now + flightMs;
+
+  playGunSound("rocket_launch");
+  state.flyingRockets.push({
+    from: state.uid,
+    fromName: state.codename,
+    fromLat: state.lat,
+    fromLng: state.lng,
+    lat: dest.lat,
+    lng: dest.lng,
+    startMs: now,
+    detonateAt,
+    mine: true,
+  });
+
+  showToast(dist <= ROCKET_BLAST_M ? `⚠️ 火箭近距發射 (${dist}m)！` : `🚀 火箭發射！目標 ${dist}m`, 1100);
+  broadcastEvent({ type: "rocket", lat: dest.lat, lng: dest.lng, fromLat: state.lat, fromLng: state.lng, detonateAt });
+
+  if (state.rockets <= 0) state.rocketEquipped = false;
+  updateWeaponStrip();
+  updateHudDom();
+  syncSelf(true);
+}
+
+function detonateRocket(rk) {
+  const now = Date.now();
+  const d = distMeters(state.lat, state.lng, rk.lat, rk.lng);
+  state.explosions.push({ lat: rk.lat, lng: rk.lng, startMs: now, endMs: now + 520 });
+  if (d <= 260) playGunSound("rocket_boom");
+
+  // 若自己發射，判定測試標靶傷害
+  if (rk.mine && state.targetsEnabled) {
+    state.targets.forEach((t) => {
+      const td = distMeters(rk.lat, rk.lng, t.lat, t.lng);
+      if (td <= ROCKET_BLAST_M) damageTestTarget(t, calcRocketDamage(td));
+    });
+  }
+
+  // 爆炸半徑 15m 內傷害（敵人與過近的自己都會受傷）
+  if (d <= ROCKET_BLAST_M) {
+    const dmg = calcRocketDamage(d);
+    applyIncomingHit({
+      from: rk.from,
+      fromName: rk.mine ? "自己（火箭誤傷）" : (rk.fromName || "敵人"),
+      dmg,
+      weaponName: "火箭彈",
+      isSelf: rk.mine,
+    });
+  }
+}
+
 function handleRemoteEvent(ev) {
   const now = Date.now();
   if (ev.type === "rocket") {
-    const d = distMeters(state.lat, state.lng, ev.lat, ev.lng);
-    if (d <= 15) {
-      playTone("boom");
-      applyIncomingHit({ from: ev.from, fromName: ev.fromName, dmg: ROCKET_DAMAGE, weaponName: "火箭彈" });
+    const detAt = ev.detonateAt || now;
+    if (detAt > now) {
+      state.flyingRockets.push({
+        from: ev.from,
+        fromName: ev.fromName,
+        fromLat: ev.fromLat || ev.lat,
+        fromLng: ev.fromLng || ev.lng,
+        lat: ev.lat,
+        lng: ev.lng,
+        startMs: ev.ts || now,
+        detonateAt: detAt,
+        mine: false,
+      });
+      if (distMeters(state.lat, state.lng, ev.lat, ev.lng) <= ROCKET_BLAST_M + 8) {
+        showToast("⚠️ 火箭彈來襲！快閃避！", 900);
+      }
+    } else {
+      detonateRocket({ from: ev.from, fromName: ev.fromName, lat: ev.lat, lng: ev.lng, mine: false });
     }
     return;
   }
@@ -762,29 +1092,13 @@ function detonateGrenade(g) {
   }
 }
 
-function fireRocket() {
-  const now = Date.now();
-  if (state.shieldOn) { showToast("🛡️ 保護裝置開啟時無法發射火箭"); return; }
-  if (now < state.deadUntil) return;
-  if (state.rockets <= 0) { showToast("🚀 沒有火箭彈，請至商店購買"); return; }
-  state.rockets -= 1;
-  const dest = offsetLatLng(state.lat, state.lng, 22, state.heading);
-  playTone("boom");
-  showToast("🚀 火箭彈發射！");
-  broadcastEvent({ type: "rocket", lat: dest.lat, lng: dest.lng });
-  state.targets.forEach((t) => {
-    if (distMeters(dest.lat, dest.lng, t.lat, t.lng) <= 18) damageTestTarget(t, ROCKET_DAMAGE);
-  });
-  updateHudDom();
-  syncSelf(true);
-}
-
 // ── 6. 槍械、換彈、散佈與射擊 ──
 function selectWeapon(idx) {
   if (state.riotActive && idx !== 0) {
     showToast("🛡️ 舉盾時僅限使用手槍");
     return;
   }
+  state.rocketEquipped = false;
   state.weaponIdx = idx;
   state.scopeIdx = 0;
   state.reloadingUntil = 0;
@@ -794,6 +1108,7 @@ function selectWeapon(idx) {
 }
 
 function startReload() {
+  if (state.rocketEquipped) return;
   const now = Date.now();
   const w = WEAPONS[state.weaponIdx];
   if (state.reloadingUntil > now || state.ammo[state.weaponIdx] >= w.mag) return;
@@ -802,6 +1117,10 @@ function startReload() {
 }
 
 function cycleScope() {
+  if (state.rocketEquipped) {
+    showToast("火箭筒無法切換倍鏡", 900);
+    return;
+  }
   const w = WEAPONS[state.weaponIdx];
   if (w.scopes.length <= 1) {
     showToast(`${w.name} 無倍鏡可切換`, 900);
@@ -812,6 +1131,7 @@ function cycleScope() {
 }
 
 function currentZoom() {
+  if (state.rocketEquipped) return 1;
   const w = WEAPONS[state.weaponIdx];
   return w.scopes[state.scopeIdx] || 1;
 }
@@ -820,6 +1140,14 @@ function tryFireShot() {
   const now = Date.now();
   if (!state.inGame || now < state.deadUntil) return;
   if (state.shieldOn) { showToast("🛡️ 保護裝置開啟中，已鎖定開火", 900); state.firing = false; return; }
+
+  // 若正拿取火箭，點擊射擊改為發射火箭
+  if (state.rocketEquipped) {
+    state.firing = false;
+    launchEquippedRocket();
+    return;
+  }
+
   const w = WEAPONS[state.weaponIdx];
   if (now - state.lastFireMs < w.fireMs) return;
   if (state.reloadingUntil > now) return;
@@ -831,7 +1159,7 @@ function tryFireShot() {
 
   state.lastFireMs = now;
   state.ammo[state.weaponIdx] -= 1;
-  playTone("shot");
+  playGunSound(w.id);
 
   const canvas = $("ar-canvas");
   const cw = canvas?.clientWidth || window.innerWidth;
@@ -892,6 +1220,7 @@ function holdRiotShield(pointerId) {
     return;
   }
   if (state.riotActive) return;
+  state.rocketEquipped = false;
   state.riotPointerId = pointerId;
   state.riotActive = true;
   state.prevWeaponIdx = state.weaponIdx;
@@ -926,7 +1255,11 @@ function toggleProtectionShield() {
     return;
   }
   state.shieldOn = !state.shieldOn;
-  if (state.shieldOn) state.firing = false;
+  if (state.shieldOn) {
+    state.firing = false;
+    state.rocketEquipped = false;
+  }
+  updateWeaponStrip();
   updateHudDom();
   syncSelf(true);
 }
@@ -1122,6 +1455,27 @@ function drawRadar(now) {
   ctx.textAlign = "center";
   ctx.fillText("N", cx + Math.cos(nAng) * (R - 9), cy + Math.sin(nAng) * (R - 9) + 3);
 
+  // 裝備火箭時，於雷達上標示落點與 15m 爆炸半徑
+  if (state.rocketEquipped) {
+    const ry = cy - (clamp(state.rocketDist, 0, RADAR_RANGE_M) / RADAR_RANGE_M) * R;
+    const blastR = Math.max(4, (ROCKET_BLAST_M / RADAR_RANGE_M) * R);
+    const danger = state.rocketDist <= ROCKET_BLAST_M;
+    ctx.save();
+    ctx.strokeStyle = danger ? "#ff4d5e" : "#fb923c";
+    ctx.fillStyle = danger ? "rgba(255,77,94,0.28)" : "rgba(251,146,60,0.22)";
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.arc(cx, ry, blastR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx, ry);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const plot = (lat, lng, color, size) => {
     const d = distMeters(state.lat, state.lng, lat, lng);
     if (d > RADAR_RANGE_M) return;
@@ -1139,6 +1493,7 @@ function drawRadar(now) {
   if (state.targetsEnabled) state.targets.forEach((t) => plot(t.lat, t.lng, "#f59e0b", 3));
   if (Math.floor(now / 150) % 2 === 0) {
     state.flyingGrenades.forEach((g) => plot(g.lat, g.lng, g.type === "flash" ? "#fef08a" : "#cbd5e1", 3.5));
+    state.flyingRockets.forEach((rk) => plot(rk.lat, rk.lng, "#fb923c", 4));
   }
 
   ctx.fillStyle = "#fff";
@@ -1180,7 +1535,7 @@ function mainLoop(ts) {
     state.hp = 100;
     syncSelf(true);
   }
-  if (state.firing && w.auto) tryFireShot();
+  if (state.firing && !state.rocketEquipped && w.auto) tryFireShot();
 
   state.spreadDeg = Math.max(w.baseSpread, state.spreadDeg - w.recover * dt);
 
@@ -1195,6 +1550,13 @@ function mainLoop(ts) {
       detonateGrenade(g);
     }
   }
+  for (let i = state.flyingRockets.length - 1; i >= 0; i--) {
+    if (now >= state.flyingRockets[i].detonateAt) {
+      const rk = state.flyingRockets.splice(i, 1)[0];
+      detonateRocket(rk);
+    }
+  }
+  state.explosions = state.explosions.filter((ex) => ex.endMs > now);
   state.smokes = state.smokes.filter((s) => s.endMs > now);
   state.tracers = state.tracers.filter((tr) => tr.endMs > now);
 
@@ -1298,6 +1660,7 @@ function mainLoop(ts) {
     ctx.fillText(`${Math.round(t.dist)}m${accTag}`, t.sx, y + t.h + 12);
   });
 
+  // 飛行中手榴彈 3D 拋物線與倒數
   state.flyingGrenades.forEach((g) => {
     const prog = clamp((now - g.startMs) / Math.max(1, g.detonateAt - g.startMs), 0, 1);
     const curLat = g.fromLat + (g.lat - g.fromLat) * prog;
@@ -1323,6 +1686,49 @@ function mainLoop(ts) {
     }
   });
 
+  // 飛行中火箭彈與尾焰
+  state.flyingRockets.forEach((rk) => {
+    const prog = clamp((now - rk.startMs) / Math.max(1, rk.detonateAt - rk.startMs), 0, 1);
+    const curLat = rk.fromLat + (rk.lat - rk.fromLat) * prog;
+    const curLng = rk.fromLng + (rk.lng - rk.fromLng) * prog;
+    const tailProg = Math.max(0, prog - 0.14);
+    const tailLat = rk.fromLat + (rk.lat - rk.fromLat) * tailProg;
+    const tailLng = rk.fromLng + (rk.lng - rk.fromLng) * tailProg;
+    const pCur = projectGeo(curLat, curLng, Math.sin(prog * Math.PI) * 0.9, cw, ch, zoom);
+    const pTail = projectGeo(tailLat, tailLng, Math.sin(tailProg * Math.PI) * 0.9, cw, ch, zoom);
+    if (pCur.visible) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(251, 146, 60, 0.85)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(pTail.sx, pTail.sy);
+      ctx.lineTo(pCur.sx, pCur.sy);
+      ctx.stroke();
+      ctx.fillStyle = "#fff7ed";
+      ctx.beginPath(); ctx.arc(pCur.sx, pCur.sy, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  });
+
+  // 火箭爆炸衝擊波
+  state.explosions.forEach((ex) => {
+    const prog = clamp((now - ex.startMs) / Math.max(1, ex.endMs - ex.startMs), 0, 1);
+    const p = projectGeo(ex.lat, ex.lng, 0, cw, ch, zoom);
+    if (!p.visible && p.dist > ROCKET_BLAST_M) return;
+    const cxEx = p.dist < 2 ? cw / 2 : p.sx;
+    const cyEx = p.dist < 2 ? ch / 2 : p.sy;
+    const maxR = clamp((24 / Math.max(p.dist, 2)) * 85, 36, 220);
+    ctx.save();
+    ctx.globalAlpha = 1 - prog;
+    ctx.fillStyle = "rgba(251, 146, 60, 0.55)";
+    ctx.beginPath(); ctx.arc(cxEx, cyEx, maxR * prog, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 4 * (1 - prog);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // 遠距 AR 煙霧
   state.smokes.forEach((s) => {
     const p = projectGeo(s.lat, s.lng, 0, cw, ch, zoom);
     if (!p.visible || p.dist > 80) return;
@@ -1333,6 +1739,7 @@ function mainLoop(ts) {
     }
   });
 
+  // 彈道曳光與落點火花
   state.tracers.forEach((tr) => {
     const alpha = clamp((tr.endMs - now) / 220, 0, 1);
     ctx.save();
@@ -1348,29 +1755,57 @@ function mainLoop(ts) {
     ctx.restore();
   });
 
-  const effSpread = zoom > 1 ? state.spreadDeg * (w.id === "sniper" ? 0.08 : 0.38) : state.spreadDeg;
-  const spreadPx = clamp(effSpread * (cw / (FOV_H_DEG / zoom)), 6, Math.min(cw, ch) * 0.32);
-  ctx.save();
-  ctx.strokeStyle = "rgba(46, 242, 184, 0.5)";
-  ctx.setLineDash([4, 4]);
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.arc(cw / 2, ch / 2, spreadPx, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "#2ef2b8";
-  ctx.lineWidth = 2;
-  const g = spreadPx * 0.55;
-  ctx.beginPath();
-  ctx.moveTo(cw / 2 - g - 8, ch / 2); ctx.lineTo(cw / 2 - g, ch / 2);
-  ctx.moveTo(cw / 2 + g, ch / 2); ctx.lineTo(cw / 2 + g + 8, ch / 2);
-  ctx.moveTo(cw / 2, ch / 2 - g - 8); ctx.lineTo(cw / 2, ch / 2 - g);
-  ctx.moveTo(cw / 2, ch / 2 + g); ctx.lineTo(cw / 2, ch / 2 + g + 8);
-  ctx.stroke();
-  ctx.fillStyle = "rgba(46,242,184,0.85)";
-  ctx.beginPath(); ctx.arc(cw / 2, ch / 2, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.font = "bold 10px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(`±${effSpread.toFixed(1)}°`, cw / 2, ch / 2 + spreadPx + 14);
-  ctx.restore();
+  // 準心：火箭測距準心 vs 槍械動態散佈準心
+  if (state.rocketEquipped) {
+    const danger = state.rocketDist <= ROCKET_BLAST_M;
+    const col = danger ? "#ff4d5e" : "#fb923c";
+    const ringR = clamp((ROCKET_BLAST_M / Math.max(state.rocketDist, 8)) * 95, 18, 92);
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.fillStyle = danger ? "rgba(255,77,94,0.14)" : "rgba(251,146,60,0.12)";
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cw / 2, ch / 2, ringR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(cw / 2 - 14, ch / 2); ctx.lineTo(cw / 2 - 4, ch / 2);
+    ctx.moveTo(cw / 2 + 4, ch / 2); ctx.lineTo(cw / 2 + 14, ch / 2);
+    ctx.moveTo(cw / 2, ch / 2 - 14); ctx.lineTo(cw / 2, ch / 2 - 4);
+    ctx.moveTo(cw / 2, ch / 2 + 4); ctx.lineTo(cw / 2, ch / 2 + 14);
+    ctx.stroke();
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = col;
+    const msg = danger
+      ? `⚠️ 過近 ${state.rocketDist}m · 預估誤傷自己 -${calcRocketDamage(state.rocketDist)} HP`
+      : `🚀 火箭鎖定射距 ${state.rocketDist}m（爆傷半徑 15m）`;
+    ctx.fillText(msg, cw / 2, ch / 2 + ringR + 18);
+    ctx.restore();
+  } else {
+    const effSpread = zoom > 1 ? state.spreadDeg * (w.id === "sniper" ? 0.08 : 0.38) : state.spreadDeg;
+    const spreadPx = clamp(effSpread * (cw / (FOV_H_DEG / zoom)), 6, Math.min(cw, ch) * 0.32);
+    ctx.save();
+    ctx.strokeStyle = "rgba(46, 242, 184, 0.5)";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cw / 2, ch / 2, spreadPx, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#2ef2b8";
+    ctx.lineWidth = 2;
+    const g = spreadPx * 0.55;
+    ctx.beginPath();
+    ctx.moveTo(cw / 2 - g - 8, ch / 2); ctx.lineTo(cw / 2 - g, ch / 2);
+    ctx.moveTo(cw / 2 + g, ch / 2); ctx.lineTo(cw / 2 + g + 8, ch / 2);
+    ctx.moveTo(cw / 2, ch / 2 - g - 8); ctx.lineTo(cw / 2, ch / 2 - g);
+    ctx.moveTo(cw / 2, ch / 2 + g); ctx.lineTo(cw / 2, ch / 2 + g + 8);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(46,242,184,0.85)";
+    ctx.beginPath(); ctx.arc(cw / 2, ch / 2, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.font = "bold 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`±${effSpread.toFixed(1)}°`, cw / 2, ch / 2 + spreadPx + 14);
+    ctx.restore();
+  }
 
   drawRadar(now);
   updateLiveTimers(now);
@@ -1386,7 +1821,8 @@ function updateWeaponStrip() {
   WEAPONS.forEach((w, i) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "wp-slot" + (i === state.weaponIdx ? " active" : "") + (state.riotActive && i !== 0 ? " locked" : "");
+    const isActive = !state.rocketEquipped && i === state.weaponIdx;
+    btn.className = "wp-slot" + (isActive ? " active" : "") + (state.riotActive && i !== 0 ? " locked" : "");
     const cur = state.ammo[i];
     btn.innerHTML = `
       <span class="wp-name">${w.name}</span>
@@ -1410,7 +1846,16 @@ function updateHudDom() {
   const w = WEAPONS[state.weaponIdx];
   const zoom = currentZoom();
   if ($("btn-scope")) $("btn-scope").textContent = `🔍 ${zoom}x`;
-  if ($("fire-sub")) $("fire-sub").textContent = w.auto ? "長按連發" : "單發點擊";
+  if ($("fire-title")) $("fire-title").textContent = state.rocketEquipped ? "LAUNCH" : "FIRE";
+  if ($("fire-sub")) {
+    if (state.rocketEquipped) {
+      $("fire-sub").textContent = state.rocketDist <= ROCKET_BLAST_M ? `⚠️ ${state.rocketDist}m 自傷` : `發射 (${state.rocketDist}m)`;
+    } else {
+      $("fire-sub").textContent = w.auto ? "長按連發" : "單發點擊";
+    }
+  }
+  $("btn-fire")?.classList.toggle("rocket-mode", state.rocketEquipped);
+  $("rocket-wheel-panel")?.classList.toggle("hidden", !state.rocketEquipped);
   $("scope-overlay")?.classList.toggle("hidden", zoom <= 1);
   if ($("scope-label")) $("scope-label").textContent = `${zoom}x`;
   $("shield-banner")?.classList.toggle("hidden", !state.shieldOn);
@@ -1419,8 +1864,12 @@ function updateHudDom() {
   $("btn-fire")?.classList.toggle("locked", state.shieldOn);
   $("btn-flash")?.classList.toggle("locked", state.shieldOn || state.flashCount <= 0);
   $("btn-smoke")?.classList.toggle("locked", state.shieldOn || state.smokeCount <= 0);
-  $("btn-rocket")?.classList.toggle("locked", state.shieldOn || state.rockets <= 0);
-  if ($("btn-rocket")) $("btn-rocket").textContent = `🚀 火箭 ${state.rockets}`;
+  const rkBtn = $("btn-rocket");
+  if (rkBtn) {
+    rkBtn.classList.toggle("locked", state.shieldOn || state.riotActive || state.rockets <= 0);
+    rkBtn.classList.toggle("rocket-armed", state.rocketEquipped);
+    rkBtn.textContent = state.rocketEquipped ? `🚀 裝備中 ${state.rockets}` : `🚀 火箭 ${state.rockets}`;
+  }
   if ($("btn-use-revive")) $("btn-use-revive").textContent = `🎟️ 使用立即復活卷 (${state.revives})`;
 }
 
@@ -1485,21 +1934,55 @@ function closeModals() {
 }
 
 function renderArmory() {
+  renderArmoryStylePills();
   const el = $("armory-list");
   if (!el) return;
-  el.innerHTML = WEAPONS.map((w) => {
+  el.innerHTML = "";
+
+  WEAPONS.forEach((w) => {
     const rps = (1000 / w.fireMs).toFixed(1);
-    const sz = clamp(w.maxSpread * 2.1, 12, 36);
-    return `
-      <div class="armory-row">
-        <div>
-          <b>${w.name}</b>（${w.range}m · ${w.auto ? "連發" : "單發"}）
-          <div class="muted">射速 ${rps} 發/秒 · 換彈 ${(w.reloadMs / 1000).toFixed(1)}s · 傷害 ${w.minDmg}~${w.maxDmg}</div>
-          <div class="muted">散佈 ±${w.baseSpread}° → 最大 ±${w.maxSpread}°</div>
-        </div>
+    const sz = clamp(w.maxSpread * 2.0, 12, 34);
+    const row = document.createElement("div");
+    row.className = "armory-row";
+    row.innerHTML = `
+      <div>
+        <b>${w.name}</b>（${w.range}m · ${w.auto ? "連發" : "單發"}）
+        <div class="muted">射速 ${rps} 發/秒 · 換彈 ${(w.reloadMs / 1000).toFixed(1)}s · 傷害 ${w.minDmg}~${w.maxDmg}</div>
+        <div class="muted">散佈 ±${w.baseSpread}° → 最大 ±${w.maxSpread}°</div>
+      </div>
+      <div class="armory-actions">
+        <button type="button" class="btn-mini js-test-snd">🔊 試聽</button>
         <div class="spread-preview"><div class="spread-circle" style="width:${sz}px;height:${sz}px"></div></div>
       </div>`;
-  }).join("");
+    row.querySelector(".js-test-snd")?.addEventListener("click", () => {
+      if (w.auto) {
+        // 連發槍試聽 3 連發手感
+        playGunSound(w.id);
+        setTimeout(() => playGunSound(w.id), w.fireMs);
+        setTimeout(() => playGunSound(w.id), w.fireMs * 2);
+      } else {
+        playGunSound(w.id);
+      }
+    });
+    el.appendChild(row);
+  });
+
+  // 火箭音效試聽列
+  const rkRow = document.createElement("div");
+  rkRow.className = "armory-row";
+  rkRow.innerHTML = `
+    <div>
+      <b>🚀 火箭筒</b>（0～300m 滾輪測距）
+      <div class="muted">爆傷半徑 15m · 傷害 35～90（過近會誤傷自己）</div>
+    </div>
+    <div class="armory-actions">
+      <button type="button" class="btn-mini js-test-rk">🔊 試聽</button>
+    </div>`;
+  rkRow.querySelector(".js-test-rk")?.addEventListener("click", () => {
+    playGunSound("rocket_launch");
+    setTimeout(() => playGunSound("rocket_boom"), 420);
+  });
+  el.appendChild(rkRow);
 }
 
 async function renderLeaderboard() {
@@ -1560,6 +2043,7 @@ function openFaceCalib() {
 async function enterBattle(useGoogle) {
   if (!state.fbReady || !state.mockPassed) return;
   clearBootError();
+  ensureAudio();
   const inputName = ($("input-codename")?.value || "").trim();
   state.codename = inputName || `獵鷹-${Math.floor(10 + Math.random() * 89)}`;
   try {
@@ -1596,7 +2080,6 @@ async function enterBattle(useGoogle) {
       state.hp = state.deadUntil > state.loginTs ? 0 : (d.hp ?? 100);
     }
 
-    // 通知同瀏覽器其他分頁立即登出（0 雲端讀取）
     try {
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
         uid: state.uid,
@@ -1608,12 +2091,12 @@ async function enterBattle(useGoogle) {
     $("login-screen")?.classList.remove("active");
     $("game-screen")?.classList.add("active");
     state.inGame = true;
+    state.rocketEquipped = false;
 
     spawnMedkits();
     updateWeaponStrip();
     updateHudDom();
 
-    // 先寫入新 sessionId 覆蓋雲端，再啟動監聽，避免被舊值誤踢
     await syncSelf(true);
     attachListeners();
     if (tookOver) showToast("⚠️ 已接管其他裝置的在線連線", 2600);
@@ -1626,7 +2109,6 @@ async function enterBattle(useGoogle) {
 async function logoutGame(kicked = false, reason = "") {
   flushBurstQueue();
   detachListeners();
-  // 被踢出時不要寫 online: false，以免把剛登入的新裝置蓋成離線
   if (!kicked && state.db && state.uid) {
     try {
       const { doc, setDoc } = state.fb;
@@ -1641,6 +2123,7 @@ async function logoutGame(kicked = false, reason = "") {
   state.inGame = false;
   state.firing = false;
   state.riotActive = false;
+  state.rocketEquipped = false;
   state.enemies.clear();
   closeModals();
   $("game-screen")?.classList.remove("active");
@@ -1663,9 +2146,14 @@ function bindUiEvents() {
   on("btn-flash", "click", () => throwGrenade("flash"));
   on("btn-smoke", "click", () => throwGrenade("smoke"));
   on("btn-shield", "click", toggleProtectionShield);
-  on("btn-rocket", "click", fireRocket);
+  on("btn-rocket", "click", () => toggleRocketEquip(false));
   on("btn-reload", "click", startReload);
   on("btn-scope", "click", cycleScope);
+
+  // 火箭滾輪微調與收起
+  on("rw-btn-up", "click", () => { setRocketDist(state.rocketDist + 1, true); playTone("tick"); });
+  on("rw-btn-down", "click", () => { setRocketDist(state.rocketDist - 1, true); playTone("tick"); });
+  on("rw-btn-cancel", "click", () => toggleRocketEquip(true));
 
   on("btn-riot", "pointerdown", (e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); holdRiotShield(e.pointerId); });
   const endRiot = (e) => { if (state.riotPointerId === e.pointerId) releaseRiotShield(); };
@@ -1692,6 +2180,12 @@ function bindUiEvents() {
   on("btn-fire", "pointercancel", endFire);
 
   on("btn-armory", "click", () => { renderArmory(); openModal("modal-armory"); });
+  on("btn-open-sound-test", "click", () => { renderArmory(); openModal("modal-armory"); });
+  on("sel-sound-style", "change", (e) => {
+    setSoundStyle(e.target.value);
+    playGunSound(WEAPONS[state.weaponIdx].id, e.target.value);
+  });
+
   on("btn-shop", "click", () => {
     if ($("shop-pts")) $("shop-pts").textContent = state.points;
     if ($("shop-rockets")) $("shop-rockets").textContent = state.rockets;
@@ -1707,6 +2201,7 @@ function bindUiEvents() {
     if ($("set-account-info")) $("set-account-info").textContent = `${state.codename} (${state.isGoogle ? "Google" : "遊客"})`;
     if ($("rng-compass")) $("rng-compass").value = String(state.compassOffset);
     if ($("compass-val")) $("compass-val").textContent = `${state.compassOffset}°`;
+    if ($("sel-sound-style")) $("sel-sound-style").value = state.soundStyle;
     openModal("modal-settings");
   });
 
@@ -1767,8 +2262,9 @@ function bindUiEvents() {
   });
 }
 
-// ── 啟動入口（先跑反假造定位，與 Firebase 互不阻塞） ──
+// ── 啟動入口 ──
 try {
+  initRocketWheel();
   bindUiEvents();
   runAntiMockGpsCheck();
   initFirebase();
