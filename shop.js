@@ -1,5 +1,5 @@
 // ==========================================================
-// GLOBAL AR HUNT v8.3 3D - 遊戲幣經濟、商店與戰術補給模組 (shop.js)
+// GLOBAL AR HUNT v8.5 3D - 遊戲幣經濟、商店與戰術補給模組 (shop.js)
 // ==========================================================
 
 export const STARTER_COINS = 500;
@@ -13,12 +13,12 @@ export const ADRENALINE_COOLDOWN_MS = 15 * 1000;
 const GUEST_STARTER_KEY = "ar_guest_starter_claimed_v1";
 
 export const SHOP_ITEMS = [
-  { id: "plate", name: "抗彈板", shortName: "抗彈板", icon: "🛡️", dot: "cyan", price: 80, cdMs: 20 * 1000, sub: "+100盾", desc: "甲值 1～299 時立即修復 +100 護甲（破甲須等 2 分鐘重置）· 冷卻 20s", inQuickBar: true, isAdrenaline: false },
-  { id: "med", name: "恢復針劑", shortName: "急救針", icon: "💉", dot: "green", price: 80, cdMs: 30 * 1000, sub: "+30%血", desc: "立即回復 +30 HP（30% 血量）· 冷卻 30s", inQuickBar: true, isAdrenaline: false },
+  { id: "plate", name: "抗彈板", shortName: "抗彈板", icon: "🛡️", dot: "cyan", price: 80, cdMs: 8 * 1000, sub: "+100盾", desc: "甲值 1～299 時立即修復 +100 護甲（破甲須等 2 分鐘重置）· 冷卻 8s", inQuickBar: true, isAdrenaline: false },
+  { id: "med", name: "恢復針劑", shortName: "急救針", icon: "💉", dot: "green", price: 80, cdMs: 8 * 1000, sub: "+30%血", desc: "立即回復 +30 HP（30% 血量）· 冷卻 8s", inQuickBar: true, isAdrenaline: false },
   { id: "adrA", name: "腎上腺素 A 型", shortName: "腎上腺A", buffLabel: "A型", icon: "🔴", dot: "red", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "目標+30%", desc: "目標框與命中判定放大 30% · 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
   { id: "adrB", name: "腎上腺素 B 型", shortName: "腎上腺B", buffLabel: "B型", icon: "🟡", dot: "yellow", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "換彈-30%", desc: "換彈速度加快 30%（時間 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
   { id: "adrC", name: "腎上腺素 C 型", shortName: "腎上腺C", buffLabel: "C型", icon: "🔵", dot: "blue", price: 100, cdMs: ADRENALINE_COOLDOWN_MS, durMs: ADRENALINE_DURATION_MS, sub: "散射-30%", desc: "減少子彈散射 30%（散佈 ×0.7）· 持續 30s / 冷卻 15s（同時限 1 種）", inQuickBar: true, isAdrenaline: true },
-  { id: "dungeonKey", name: "副本鑰匙", shortName: "鑰匙", icon: "🔑", dot: "gold", price: 150, cdMs: 0, sub: "副本用", desc: "開啟地區副本或跳過冷卻專用道具（預留給副本系統）", inQuickBar: false, isAdrenaline: false },
+  { id: "dungeonKey", name: "副本鑰匙", shortName: "鑰匙", icon: "🔑", dot: "gold", price: 150, cdMs: 0, sub: "副本用", desc: "立即跳過公園據點 2 小時冷卻時間，直接開啟副本", inQuickBar: false, isAdrenaline: false },
 ];
 
 export const QUICK_SUPPLY_ITEMS = SHOP_ITEMS.filter((it) => it.inQuickBar);
