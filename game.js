@@ -1,14 +1,13 @@
 // ==========================================================
 // GLOBAL AR HUNT v7.9 3D - 模組化主邏輯（含啟動隔離與防呆）
-// ⚠️ 請將原本 index.html 內的 firebaseConfig 貼到下方
 // ==========================================================
 const FIREBASE_CONFIG = {
-  apiKey: "PASTE_YOUR_API_KEY",
+  apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
   authDomain: "ar-ggo.firebaseapp.com",
   projectId: "ar-ggo",
   storageBucket: "ar-ggo.firebasestorage.app",
-  messagingSenderId: "PASTE_YOUR_SENDER_ID",
-  appId: "PASTE_YOUR_APP_ID",
+  messagingSenderId: "706225586807",
+  appId: "1:706225586807:web:af7f6e44acd6e60a8afc72",
 };
 
 const VERSION = "v7.9 3D";
@@ -610,6 +609,18 @@ async function broadcastEvent(payload) {
 
 function applyIncomingHit(hit) {
   const now = Date.now();
+  // 優先處理擊殺確認（不受傷害=0、陣亡或護盾狀態影響）
+  if (hit.weaponName === "__KILL_CONFIRM__") {
+    state.kills += 1;
+    state.points += 1;
+    state.shieldOn = false;
+    state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_KILL_LOCK_MS);
+    showToast("🎯 擊殺確認！積分 +1（保護裝置鎖定 5 分鐘）", 2600);
+    updateHudDom();
+    syncSelf(true);
+    return;
+  }
+
   if (now < state.deadUntil) return;
   if (state.shieldOn) {
     showToast(`🛡️ 保護裝置抵擋了 ${hit.fromName || "敵人"} 的攻擊`);
@@ -648,13 +659,6 @@ function applyIncomingHit(hit) {
         sendHitDoc(hit.from, 0, "__KILL_CONFIRM__");
       }
     }
-  }
-  if (hit.weaponName === "__KILL_CONFIRM__") {
-    state.kills += 1;
-    state.points += 1;
-    state.shieldOn = false;
-    state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_KILL_LOCK_MS);
-    showToast("🎯 擊殺確認！積分 +1（保護裝置鎖定 5 分鐘）", 2600);
   }
   updateHudDom();
   syncSelf(true);
