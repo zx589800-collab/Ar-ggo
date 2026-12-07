@@ -1,29 +1,47 @@
 // ==========================================================
 // GLOBAL AR HUNT v8.4 3D - 獨立組隊模組 (party.js)
-// 方案 A（免改 Firestore 安全規則 · 0 額外常駐監聽流量）
+// 方案 A：免改 Firebase 規則 · 全球同圖 · 上限 6 人 · 密碼雜湊
 // ==========================================================
 
-export const PARTY_MAX_MEMBERS = 6;
-export const PARTY_KILL_COIN_POOL = 30;
-export const PARTY_COIN_MSG_TAG = "__PARTY_COIN__";
+export const PARTY_MAX_SIZE = 6;
 
-// 全場統一顏色規範
 export const PARTY_COLORS = {
-  teammate: "#38bdf8",      // 隊友：藍色
-  enemy: "#ff4d5e",         // 實體敵人：紅色
-  shield: "#22c55e",        // 防爆盾 / 保護裝置：綠色
-  shieldGlow: "rgba(34, 197, 94, 0.28)",
-  dungeon: "#111827",       // 未來副本敵人：黑色
-  dungeonStroke: "#cbd5e1", // 副本敵人淺灰描邊（暗背景防隱形）
-  flash: "#fde047",         // 閃光彈：統一黃色
-  testTarget: "#f59e0b",    // 單人測試標靶：橘黃色
+  ally: "#38bdf8",
+  enemy: "#ff4d5e",
+  shield: "#22c55e",
+  dungeon: "#0a0a0a",
+  flash: "#fde047",
 };
 
-const CODE_REGEX = /^[A-Z0-9]{2,8}$/;
-const PASS_MIN_LEN = 2;
-const PASS_MAX_LEN = 16;
+const $ = (id) => document.getElementById(id);
+let deps = null;
 
-// 簡易備援雜湊（僅在無 crypto.subtle 的非 HTTPS 環境啟用）
+export function readPartyInputs() {
+  const rawCode = ($("input-party-code")?.value || "").trim().toUpperCase();
+  const rawPass = ($("input-party-pass")?.value || "").trim();
+
+  if (!rawCode && !rawPass) {
+    return { ok: true, partyCode: "", partyPass: "" };
+  }
+  if (!rawCode || !rawPass) {
+    return {
+      ok: false,
+      error: "組隊須同時填寫「隊號」與「隊伍密碼」；若要單人出擊請兩格都留空。",
+      partyCode: "",
+      partyPass: "",
+    };
+  }
+  if (rawCode.length > 12 || rawPass.length > 16) {
+    return {
+      ok: false,
+      error: "隊號最多 12 字、密碼最多 16 字。",
+      partyCode: "",
+      partyPass: "",
+    };
+  }
+  return { ok: true, partyCode: rawCode, partyPass: rawPass };
+}
+
 function fallbackHash(str) {
   let h1 = 0xdeadbeef ^ str.length;
   let h2 = 0x41c6ce57 ^ str.length;
@@ -34,239 +52,217 @@ function fallbackHash(str) {
   }
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+  return `f_${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-// 使用 SHA-256 雜湊隊伍密碼，避免明文寫入雲端
-export async function hashPartyPassword(code, rawPass) {
-  const payload = `${code}:${rawPass}:ar_ggo_party_v1`;
+export async function buildPartyKey(partyCode, partyPass) {
+  if (!partyCode || !partyPass) return "";
+  const raw = `ar_ggo_party_v1::${partyCode}::${partyPass}`;
   try {
-    if (window.crypto?.subtle) {
-      const buf = new TextEncoder().encode(payload);
-      const digest = await window.crypto.subtle.digest("SHA-256", buf);
-      return Array.from(new Uint8Array(digest))
+    if (window.crypto?.subtle && window.TextEncoder) {
+      const buf = new TextEncoder().encode(raw);
+      const hashBuf = await window.crypto.subtle.digest("SHA-256", buf);
+      const hex = Array.from(new Uint8Array(hashBuf))
+        .slice(0, 12)
         .map((b) => b.toString(16).padStart(2, "0"))
-        .join("")
-        .slice(0, 32);
+        .join("");
+      return `p_${hex}`;
     }
   } catch (_) {}
-  return fallbackHash(payload);
+  return fallbackHash(raw);
 }
 
-// 檢查並正規化登入頁輸入的隊號與密碼
-export function parsePartyInput(rawCode = "", rawPass = "") {
-  const code = String(rawCode || "").trim().toUpperCase();
-  const pass = String(rawPass || "").trim();
+// 登入前檢查：同隊號密碼是否相符 + 是否已達 6 人上限（沿用單一欄位索引）
+export async function validatePartyJoin(db, fb, uid, partyCode, partyKey, activeWindowMs, now) {
+  if (!partyCode || !partyKey) return { ok: true, currentCount: 1 };
+  try {
+    const { collection, query, where, getDocs } = fb;
+    const cutoff = now - activeWindowMs;
+    const snap = await getDocs(query(collection(db, "players"), where("lastSeenMs", ">=", cutoff)));
 
-  if (!code && !pass) {
-    return { mode: "solo", code: "", pass: "", error: null };
-  }
-  if (!code || !pass) {
-    return {
-      mode: "invalid",
-      code,
-      pass,
-      error: "請同時輸入「隊號」與「密碼」（或兩欄皆留空以單人進場）。",
-    };
-  }
-  if (!CODE_REGEX.test(code)) {
-    return {
-      mode: "invalid",
-      code,
-      pass,
-      error: "隊號格式限 2～8 碼英文字母或數字（例如：A01、TEAM6）。",
-    };
-  }
-  if (pass.length < PASS_MIN_LEN || pass.length > PASS_MAX_LEN) {
-    return {
-      mode: "invalid",
-      code,
-      pass,
-      error: `隊伍密碼長度需為 ${PASS_MIN_LEN}～${PASS_MAX_LEN} 字元。`,
-    };
-  }
-  return { mode: "party", code, pass, error: null };
-}
+    let sameKeyCount = 0;
+    let passwordConflict = false;
 
-// 登入時驗證隊伍（單欄位查詢，免建 Firestore 複合索引）
-export async function verifyAndJoinParty({
-  db,
-  fb,
-  uid,
-  rawCode,
-  rawPass,
-  activeWindowMs = 90000,
-  nowMs = Date.now(),
-}) {
-  const parsed = parsePartyInput(rawCode, rawPass);
-  if (parsed.error) {
-    return { ok: false, error: parsed.error };
-  }
-  if (parsed.mode === "solo") {
-    return {
-      ok: true,
-      mode: "solo",
-      partyCode: "",
-      partyPassHash: "",
-      created: false,
-      memberCount: 1,
-    };
-  }
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (!d || d.uid === uid || !d.online) return;
+      if (now - (d.lastSeenMs || 0) > activeWindowMs) return;
+      if (!d.partyCode || d.partyCode !== partyCode) return;
 
-  const passHash = await hashPartyPassword(parsed.code, parsed.pass);
-  const q = fb.query(
-    fb.collection(db, "players"),
-    fb.where("partyCode", "==", parsed.code)
-  );
-  const snap = await fb.getDocs(q);
+      if (d.partyKey && d.partyKey !== partyKey) {
+        passwordConflict = true;
+      } else if (d.partyKey === partyKey) {
+        sameKeyCount += 1;
+      }
+    });
 
-  const activeOthers = [];
-  snap.forEach((docSnap) => {
-    if (docSnap.id === uid) return;
-    const d = docSnap.data();
-    if (!d || d.online === false) return;
-    const lastSeen = Number(d.lastSeenMs || 0);
-    if (nowMs - lastSeen <= activeWindowMs) {
-      activeOthers.push(d);
+    if (passwordConflict) {
+      return {
+        ok: false,
+        error: `隊號「${partyCode}」密碼錯誤，或該隊號已被其他小隊使用。`,
+        currentCount: sameKeyCount,
+      };
     }
-  });
-
-  // 目前無人在線 → 自動建立該隊號
-  if (activeOthers.length === 0) {
-    return {
-      ok: true,
-      mode: "party",
-      partyCode: parsed.code,
-      partyPassHash: passHash,
-      created: true,
-      memberCount: 1,
-    };
-  }
-
-  // 檢查 6 人上限
-  if (activeOthers.length >= PARTY_MAX_MEMBERS) {
+    if (sameKeyCount >= PARTY_MAX_SIZE) {
+      return {
+        ok: false,
+        error: `小隊「${partyCode}」人數已滿（${PARTY_MAX_SIZE}/${PARTY_MAX_SIZE} 人），請更換隊號或單人部署。`,
+        currentCount: sameKeyCount,
+      };
+    }
+    return { ok: true, currentCount: sameKeyCount + 1 };
+  } catch (err) {
     return {
       ok: false,
-      error: `⛔ 隊伍 [${parsed.code}] 已滿員（上限 ${PARTY_MAX_MEMBERS} 人）。`,
+      error: `驗證小隊狀態失敗，請稍後再試：${err.message || err}`,
+      currentCount: 0,
     };
   }
-
-  // 比對在線隊員的密碼雜湊（取最早上線者為準）
-  activeOthers.sort((a, b) => Number(a.partyJoinedAt || 0) - Number(b.partyJoinedAt || 0));
-  const expectedHash = activeOthers[0].partyPassHash || "";
-  if (expectedHash && expectedHash !== passHash) {
-    return {
-      ok: false,
-      error: `⛔ 隊伍 [${parsed.code}] 密碼錯誤，請確認後再試。`,
-    };
-  }
-
-  return {
-    ok: true,
-    mode: "party",
-    partyCode: parsed.code,
-    partyPassHash: passHash,
-    created: false,
-    memberCount: activeOthers.length + 1,
-  };
 }
 
-// 判斷另一位玩家是否為同隊隊友（同時核對隊號與密碼雜湊）
-export function isSameParty(state, other) {
-  if (!state?.partyCode || !other?.partyCode) return false;
-  if (state.partyCode !== other.partyCode) return false;
-  if (state.partyPassHash && other.partyPassHash && state.partyPassHash !== other.partyPassHash) {
-    return false;
-  }
-  return true;
+export function isAllyPlayer(player, state) {
+  if (!state?.partyKey || !player) return false;
+  return Boolean(player.partyKey && player.partyKey === state.partyKey);
 }
 
-// 取得目前在線的隊友清單（不含自己）
-export function getOnlineTeammates(state, nowMs = Date.now(), activeWindowMs = 90000) {
-  if (!state?.partyCode || !state?.enemies) return [];
+export function isAllyUid(uid, state) {
+  if (!state?.partyKey || !uid) return false;
+  const p = state.enemies?.get?.(uid);
+  return isAllyPlayer(p, state);
+}
+
+export function getOnlineAllies(state, activeWindowMs, now) {
+  if (!state?.partyKey || !state.enemies) return [];
   const list = [];
   state.enemies.forEach((p) => {
-    if (!p || p.online === false) return;
-    if (nowMs - Number(p.lastSeenMs || 0) > activeWindowMs) return;
-    if (isSameParty(state, p)) list.push(p);
+    if (!isAllyPlayer(p, state)) return;
+    if (!p.online) return;
+    if (now - (p.lastSeenMs || 0) > activeWindowMs) return;
+    list.push(p);
   });
   return list;
 }
 
-// 取得當前組隊在線總人數（含自己；單人回傳 1）
-export function getPartySize(state, nowMs = Date.now(), activeWindowMs = 90000) {
-  if (!state?.partyCode) return 1;
-  return 1 + getOnlineTeammates(state, nowMs, activeWindowMs).length;
+// 遊戲幣依當前在線隊員人數平分（四捨五入）
+export function calcKillCoinSplit(totalCoins, teamCount) {
+  const n = Math.max(1, Number(teamCount || 1));
+  return Math.round(totalCoins / n);
 }
 
-// 計算擊殺遊戲幣分配（總額 ÷ 當前組隊人數，採四捨五入）
-export function calcPartyCoinShare(partySize = 1, totalCoins = PARTY_KILL_COIN_POOL) {
-  const n = Math.max(1, Math.min(PARTY_MAX_MEMBERS, Number(partySize || 1)));
-  return Math.max(1, Math.round(totalCoins / n));
+export function initPartyUi(options) {
+  deps = options;
+
+  $("btn-party")?.addEventListener("click", () => {
+    const st = deps.getState();
+    renderPartyModal(st, deps.activeWindowMs, deps.now());
+    deps.openModal?.("modal-party");
+  });
+
+  $("btn-copy-party")?.addEventListener("click", async () => {
+    const st = deps.getState();
+    if (!st.partyCode) return;
+    const text = `隊號：${st.partyCode} / 密碼：${st.partyPass}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      deps.showToast?.(`📋 已複製「${text}」`, 1800);
+    } catch (_) {
+      deps.showToast?.(`👥 ${text}`, 2800);
+    }
+  });
 }
 
-// 擊殺實體玩家時，計算自己應得金額並透過現有 inbox 分發給同隊隊友
-export async function distributePartyKillCoins({
-  state,
-  db,
-  fb,
-  victimName = "敵人",
-  totalCoins = PARTY_KILL_COIN_POOL,
-  nowMs = Date.now(),
-  activeWindowMs = 90000,
-}) {
-  const teammates = getOnlineTeammates(state, nowMs, activeWindowMs);
-  const partySize = state.partyCode ? 1 + teammates.length : 1;
-  const share = calcPartyCoinShare(partySize, totalCoins);
+export function updatePartyHud(state, activeWindowMs, now) {
+  const inParty = Boolean(state.partyKey && state.partyCode);
+  const allies = inParty ? getOnlineAllies(state, activeWindowMs, now) : [];
+  const total = inParty ? Math.min(PARTY_MAX_SIZE, 1 + allies.length) : 1;
 
-  if (db && fb && teammates.length > 0) {
-    const tasks = teammates.map((tm) =>
-      fb.addDoc(fb.collection(db, "players", tm.uid, "inbox"), {
-        from: state.uid,
-        fromName: state.codename,
-        dmg: share, // 相容現有 Firestore 安全規則 (0 <= dmg <= 350)
-        weaponName: PARTY_COIN_MSG_TAG,
-        victimName,
-        partyCode: state.partyCode,
-        partySize,
-        ts: nowMs,
-      }).catch(() => {})
-    );
-    await Promise.allSettled(tasks);
+  const tag = $("hud-party-tag");
+  if (tag) {
+    if (inParty) {
+      tag.textContent = `👥${state.partyCode} ${total}/${PARTY_MAX_SIZE}`;
+      tag.classList.remove("hidden");
+    } else {
+      tag.textContent = "";
+      tag.classList.add("hidden");
+    }
   }
 
-  return { share, partySize, teammateCount: teammates.length };
+  const btn = $("btn-party");
+  const badge = $("party-badge");
+  btn?.classList.toggle("in-party", inParty);
+  if (badge) {
+    if (inParty) {
+      badge.textContent = String(total);
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
 }
 
-// 取得實體配色（區分隊友藍 / 敵人紅 / 護盾綠 / 副本黑 / 標靶橘）
-export function getEntityPalette(entity, state, { isTest = false, isDungeon = false } = {}) {
-  if (isDungeon) {
-    return {
-      kind: "dungeon",
-      color: PARTY_COLORS.dungeon,
-      stroke: PARTY_COLORS.dungeonStroke,
-      shielded: false,
-      shieldColor: PARTY_COLORS.shield,
-    };
+export function renderPartyModal(state, activeWindowMs, now) {
+  const inParty = Boolean(state.partyKey && state.partyCode);
+  const allies = inParty ? getOnlineAllies(state, activeWindowMs, now) : [];
+  const total = inParty ? 1 + allies.length : 1;
+
+  if ($("party-modal-code")) {
+    $("party-modal-code").textContent = inParty ? state.partyCode : "單人作戰";
   }
-  if (isTest) {
-    const shielded = Boolean(entity?.shieldOn || (entity?.riotActive && (entity?.riotHp || 0) > 0));
-    return {
-      kind: "test",
-      color: shielded ? PARTY_COLORS.shield : PARTY_COLORS.testTarget,
-      stroke: "#fffbeb",
-      shielded,
-      shieldColor: PARTY_COLORS.shield,
-    };
+  if ($("party-modal-count")) {
+    $("party-modal-count").textContent = inParty
+      ? `${total} / ${PARTY_MAX_SIZE} 人`
+      : "未入隊";
   }
-  const teammate = isSameParty(state, entity);
-  const shielded = Boolean(entity?.shieldOn || (entity?.riotActive && (entity?.riotHp || 0) > 0));
-  return {
-    kind: teammate ? "teammate" : "enemy",
-    teammate,
-    color: teammate ? PARTY_COLORS.teammate : PARTY_COLORS.enemy,
-    stroke: shielded ? PARTY_COLORS.shield : "#ffffff",
-    shielded,
-    shieldColor: PARTY_COLORS.shield,
-  };
+  $("btn-copy-party")?.classList.toggle("hidden", !inParty);
+
+  const list = $("party-member-list");
+  if (!list) return;
+  list.innerHTML = "";
+
+  const rows = [
+    {
+      isSelf: true,
+      codename: state.codename,
+      hp: state.hp,
+      floor: state.floor || 1,
+      dead: (state.deadUntil || 0) > now,
+      shielded: Boolean(state.shieldOn || (state.riotActive && (state.riotHp || 0) > 0)),
+      dist: 0,
+    },
+    ...allies.map((a) => {
+      const lat = a.dispLat ?? a.lat;
+      const lng = a.dispLng ?? a.lng;
+      return {
+        isSelf: false,
+        codename: a.codename || "隊友",
+        hp: Math.max(0, Math.min(100, Number(a.hp ?? 100))),
+        floor: a.floor || 1,
+        dead: (a.deadUntil || 0) > now,
+        shielded: Boolean(a.shieldOn || (a.riotActive && (a.riotHp || 0) > 0)),
+        dist: deps?.distMeters ? Math.round(deps.distMeters(state.lat, state.lng, lat, lng)) : 0,
+      };
+    }).sort((x, y) => x.dist - y.dist),
+  ];
+
+  rows.forEach((m) => {
+    const el = document.createElement("div");
+    el.className = "party-member-row" + (m.isSelf ? " is-self" : "") + (m.dead ? " is-dead" : "");
+    const statusStr = m.dead ? "💀 陣亡" : `HP ${m.hp}${m.shielded ? " 🛡️" : ""}`;
+    const distStr = m.isSelf ? "自己" : `${m.dist}m`;
+    el.innerHTML = `
+      <div class="pm-top">
+        <span class="pm-name">${m.isSelf ? "⭐ " : "🔵 "}${m.codename} [${m.floor}F]</span>
+        <span class="pm-meta">${distStr} · ${statusStr}</span>
+      </div>
+      <div class="pm-hp-track"><div class="pm-hp-fill" style="width:${m.dead ? 0 : m.hp}%"></div></div>
+    `;
+    list.appendChild(el);
+  });
+
+  if (inParty && allies.length === 0) {
+    const note = document.createElement("div");
+    note.className = "muted center-note";
+    note.textContent = "目前尚無其他隊友在線，可點上方「📋 複製邀請」分享隊號與密碼。";
+    list.appendChild(note);
+  }
 }
