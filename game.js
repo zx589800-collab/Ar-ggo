@@ -1,6 +1,6 @@
 // ==========================================================
-// GLOBAL AR HUNT v8.1 3D
-// 獨立戰術地圖模組 (map.js) + 合成槍聲 + 火箭滾輪測距(0~300m)
+// GLOBAL AR HUNT v8.2 3D
+// 雙幣戰術商店 (shop.js) + 戰術地圖 (map.js) + 定案精簡 HUD
 // ==========================================================
 import {
   initTacMap,
@@ -11,6 +11,25 @@ import {
   showMapAlert,
 } from "./map.js?v=8.1";
 
+import {
+  STARTER_COINS,
+  MEDKIT_COIN_REWARD,
+  MEDKIT_COIN_DAILY_MAX,
+  KILL_COIN_REWARD,
+  ADRENALINE_COOLDOWN_MS,
+  createDefaultInv,
+  createDefaultCd,
+  normalizeInv,
+  ensureDailyReset,
+  getActiveAdrenaline,
+  claimStarterCoins,
+  initShopUi,
+  openShopModal,
+  renderShopModal,
+  renderSupplyStrip,
+  updateSupplyAndBuffTimers,
+} from "./shop.js?v=8.2";
+
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
   authDomain: "ar-ggo.firebaseapp.com",
@@ -20,23 +39,23 @@ const FIREBASE_CONFIG = {
   appId: "1:706225586807:web:af7f6e44acd6e60a8afc72",
 };
 
-const VERSION = "v8.1 3D";
+const VERSION = "v8.2 3D";
 const RADAR_RANGE_M = 300;
 const RESPAWN_MS = 5 * 60 * 1000;
 const SHIELD_HIT_LOCK_MS = 3 * 60 * 1000;
 const SHIELD_KILL_LOCK_MS = 5 * 60 * 1000;
 const RIOT_MAX_HP = 300;
-const RIOT_RESET_MS = 5 * 60 * 1000;
+const RIOT_RESET_MS = 2 * 60 * 1000; // 破甲後需等 2 分鐘重置
 const GRENADE_MAX = 2;
 const GRENADE_RANGE_M = 25;
-const GRENADE_FUSE_MS = 1000; // 投出後 1 秒延遲引爆
+const GRENADE_FUSE_MS = 1000;
 const GRENADE_RESPAWN_MS = 2 * 60 * 1000;
 const SMOKE_DURATION_MS = 14000;
 const ROCKET_COST = 10;
 const REVIVE_COST = 50;
 const ROCKET_DAMAGE = 90;
 const ROCKET_MIN_SPLASH = 35;
-const ROCKET_BLAST_M = 15; // 15m 內爆炸傷害（含誤傷自己）
+const ROCKET_BLAST_M = 15;
 const ROCKET_MIN_M = 0;
 const ROCKET_MAX_M = 300;
 const ROCKET_WHEEL_STEP = 5;
@@ -114,6 +133,13 @@ const state = {
   kills: 0,
   deaths: 0,
   points: 0,
+  coins: 0,
+  starterClaimed: false,
+  inv: createDefaultInv(),
+  itemCdUntil: createDefaultCd(),
+  activeBuff: null,
+  daily: null,
+  supplyOpen: false,
   rockets: 0,
   revives: 0,
   floor: 1,
@@ -401,7 +427,7 @@ function renderArmoryStylePills() {
   });
 }
 
-// ── 火箭滾輪測距器（0 ~ 300m，上 300 下 0） ──
+// ── 火箭滾輪測距器（0 ~ 300m） ──
 function initRocketWheel() {
   const wheel = $("rocket-wheel");
   if (!wheel) return;
@@ -490,7 +516,7 @@ function toggleRocketEquip(forceOff = false) {
   if (now < state.deadUntil) return;
   if (state.shieldOn) { showToast("🛡️ 保護裝置開啟時無法裝備火箭"); return; }
   if (state.riotActive) { showToast("🛡️ 舉盾時僅限使用手槍"); return; }
-  if (state.rockets <= 0) { showToast("🚀 沒有火箭彈，請至商店購買"); return; }
+  if (state.rockets <= 0) { showToast("🚀 沒有火箭彈，請至積分商店購買"); return; }
 
   state.rocketEquipped = true;
   state.firing = false;
@@ -708,7 +734,7 @@ async function startSensorsAndCamera() {
   }
 }
 
-// ── 4. 雲端同步（省流量 ＋ 穩定防多重登入） ──
+// ── 4. 雲端同步（省流量 ＋ 防多重登入 ＋ 遊戲幣與背包） ──
 async function syncSelf(force = false) {
   if (!state.inGame || !state.db || !state.uid) return;
   if (!force && document.hidden) {
@@ -740,6 +766,10 @@ async function syncSelf(force = false) {
       kills: state.kills,
       deaths: state.deaths,
       points: state.points,
+      coins: state.coins,
+      starterClaimed: state.starterClaimed,
+      inv: state.inv,
+      daily: ensureDailyReset(state),
       rockets: state.rockets,
       revives: state.revives,
       shieldOn: state.shieldOn,
@@ -769,7 +799,7 @@ function attachListeners() {
     }
   }, () => {}));
 
-  // 1) 僅監聽近期活躍玩家（免複合索引）
+  // 1) 僅監聽近期活躍玩家
   const qPlayers = query(collection(state.db, "players"), where("lastSeenMs", ">=", cutoff));
   state.unsubs.push(onSnapshot(qPlayers, (snap) => {
     const now = Date.now();
@@ -872,9 +902,10 @@ function applyIncomingHit(hit) {
   if (hit.weaponName === "__KILL_CONFIRM__") {
     state.kills += 1;
     state.points += 1;
+    state.coins += KILL_COIN_REWARD;
     state.shieldOn = false;
     state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_KILL_LOCK_MS);
-    showToast("🎯 擊殺確認！積分 +1（保護裝置鎖定 5 分鐘）", 2600);
+    showToast(`🎯 擊殺確認！積分 +1 · 🪙 +${KILL_COIN_REWARD} 幣`, 2600);
     updateHudDom();
     syncSelf(true);
     return;
@@ -896,7 +927,7 @@ function applyIncomingHit(hit) {
       state.riotHp = 0;
       state.riotBrokenUntil = now + RIOT_RESET_MS;
       releaseRiotShield();
-      showToast("💥 防爆盾破甲！5 分鐘後重置");
+      showToast("💥 防爆盾破甲！2 分鐘後重置");
       playTone("boom");
     } else {
       showToast(`🛡️ 防爆盾吸收 ${absorbed} 傷害（剩 ${state.riotHp}）`, 1000);
@@ -917,6 +948,10 @@ function applyIncomingHit(hit) {
       state.deadUntil = now + RESPAWN_MS;
       state.shieldOn = false;
       state.rocketEquipped = false;
+      if (state.activeBuff) {
+        state.itemCdUntil[state.activeBuff.id] = now + ADRENALINE_COOLDOWN_MS;
+        state.activeBuff = null;
+      }
       releaseRiotShield();
       closeTacMap();
       showToast(hit.isSelf ? "💀 你被自己的火箭炸倒了！" : `💀 你被 ${hit.fromName || "敵人"} 擊倒！`);
@@ -929,7 +964,7 @@ function applyIncomingHit(hit) {
   syncSelf(true);
 }
 
-// ── 5. 投擲物（1 秒延遲引爆）與火箭發射／引爆 ──
+// ── 5. 投擲物與火箭 ──
 function throwGrenade(type) {
   const now = Date.now();
   if (state.shieldOn) { showToast("🛡️ 保護裝置開啟時無法使用戰術裝備"); return; }
@@ -970,7 +1005,7 @@ function launchEquippedRocket() {
   if (now < state.deadUntil) return;
   if (state.rockets <= 0) {
     state.rocketEquipped = false;
-    showToast("🚀 沒有火箭彈，請至商店購買");
+    showToast("🚀 沒有火箭彈，請至積分商店購買");
     updateHudDom();
     return;
   }
@@ -1097,7 +1132,7 @@ function detonateGrenade(g) {
   }
 }
 
-// ── 6. 槍械、換彈、散佈與射擊 ──
+// ── 6. 槍械、換彈（連動腎上腺素 B）、散佈（連動腎上腺素 C）與射擊 ──
 function selectWeapon(idx) {
   if (state.riotActive && idx !== 0) {
     showToast("🛡️ 舉盾時僅限使用手槍");
@@ -1117,8 +1152,10 @@ function startReload() {
   const now = Date.now();
   const w = WEAPONS[state.weaponIdx];
   if (state.reloadingUntil > now || state.ammo[state.weaponIdx] >= w.mag) return;
-  state.reloadingUntil = now + w.reloadMs;
-  showToast(`🔄 ${w.name} 換彈中 (${(w.reloadMs / 1000).toFixed(1)}s)`, w.reloadMs);
+  const boosted = getActiveAdrenaline(state, now) === "adrB";
+  const durMs = Math.round(w.reloadMs * (boosted ? 0.7 : 1));
+  state.reloadingUntil = now + durMs;
+  showToast(`🔄 ${w.name} 換彈中 (${(durMs / 1000).toFixed(1)}s${boosted ? " ⚡B型" : ""})`, durMs);
 }
 
 function cycleScope() {
@@ -1169,7 +1206,9 @@ function tryFireShot() {
   const cw = canvas?.clientWidth || window.innerWidth;
   const ch = canvas?.clientHeight || window.innerHeight;
   const zoom = currentZoom();
-  const effectiveSpread = zoom > 1 ? state.spreadDeg * (w.id === "sniper" ? 0.08 : 0.38) : state.spreadDeg;
+  const adrC = getActiveAdrenaline(state, now) === "adrC";
+  const baseEff = zoom > 1 ? state.spreadDeg * (w.id === "sniper" ? 0.08 : 0.38) : state.spreadDeg;
+  const effectiveSpread = baseEff * (adrC ? 0.7 : 1);
   const pxPerDeg = cw / (FOV_H_DEG / zoom);
   const spreadPx = effectiveSpread * pxPerDeg;
 
@@ -1211,7 +1250,6 @@ function tryFireShot() {
 
   state.tracers.push({ x1: cw / 2, y1: ch * 0.82, x2: impactX, y2: impactY, color: hitColor, label: hitLabel, endMs: now + 220 });
   if (state.ammo[state.weaponIdx] === 0) startReload();
-  updateWeaponStrip();
   updateHudDom();
 }
 
@@ -1268,7 +1306,7 @@ function toggleProtectionShield() {
   syncSelf(true);
 }
 
-// ── 8. 測試標靶與 3D 醫療包 ──
+// ── 8. 測試標靶與 3D 醫療包（保留並附贈遊戲幣） ──
 function spawnTestTargets() {
   const configs = [
     { id: "t1", codename: "標靶-近", dist: 18, bear: state.heading, riot: false },
@@ -1296,7 +1334,7 @@ function damageTestTarget(t, dmg) {
   if (dmg > 0) {
     t.hp -= dmg;
     if (t.hp <= 0) {
-      showToast(`🎯 擊倒 ${t.codename}（測試不計懲罰）`, 1200);
+      showToast(`🎯 擊倒 ${t.codename}（測試不計分/幣）`, 1200);
       t.hp = 100;
       if (t.riot) { t.riotActive = true; t.riotHp = 300; }
     }
@@ -1317,7 +1355,16 @@ function pickupNearestMedkit() {
   state.hp = Math.min(100, state.hp + MEDKIT_HEAL);
   const respawn = offsetLatLng(state.lat, state.lng, 18 + Math.random() * 25, Math.random() * 360);
   state.medkits[idx] = { id: `med_${Date.now()}`, lat: respawn.lat, lng: respawn.lng };
-  showToast(`💚 回復 +${MEDKIT_HEAL} HP`);
+
+  const daily = ensureDailyReset(state);
+  if (daily.medCoinCount < MEDKIT_COIN_DAILY_MAX) {
+    daily.medCoinCount += 1;
+    state.coins += MEDKIT_COIN_REWARD;
+    showToast(`💚 +${MEDKIT_HEAL} HP · 🪙 +${MEDKIT_COIN_REWARD} 幣 (${daily.medCoinCount}/${MEDKIT_COIN_DAILY_MAX})`, 1800);
+  } else {
+    showToast(`💚 回復 +${MEDKIT_HEAL} HP（今日撿包賺幣已達上限）`, 1600);
+  }
+  playTone("hit");
   updateHudDom();
   syncSelf(true);
 }
@@ -1382,7 +1429,7 @@ async function stepAiDetect(now) {
   } catch (_) {}
 }
 
-// ── 10. AR 投影與主迴圈 ──
+// ── 10. AR 投影（連動腎上腺素 A：目標與判定放大 30%）與主迴圈 ──
 function projectGeo(lat, lng, floorDiff, cw, ch, zoom) {
   const dist = distMeters(state.lat, state.lng, lat, lng);
   const br = bearingDeg(state.lat, state.lng, lat, lng);
@@ -1397,6 +1444,8 @@ function projectGeo(lat, lng, floorDiff, cw, ch, zoom) {
 function getProjectedTargets(cw, ch, zoom) {
   const list = [];
   const now = Date.now();
+  const sizeBoost = getActiveAdrenaline(state, now) === "adrA" ? 1.3 : 1;
+
   const pushOne = (raw, isTest) => {
     const lat = isTest ? raw.lat : (raw.dispLat ?? raw.lat);
     const lng = isTest ? raw.lng : (raw.dispLng ?? raw.lng);
@@ -1426,6 +1475,8 @@ function getProjectedTargets(cw, ch, zoom) {
         aiSnapped = true;
       }
     }
+    w *= sizeBoost;
+    h *= sizeBoost;
     list.push({ raw, isTest, ...p, sx, sy, w, h, aiSnapped, dead: !isTest && (raw.deadUntil || 0) > now });
   };
 
@@ -1516,7 +1567,6 @@ function mainLoop(ts) {
   if (state.reloadingUntil && now >= state.reloadingUntil) {
     state.reloadingUntil = 0;
     state.ammo[state.weaponIdx] = w.mag;
-    updateWeaponStrip();
   }
   if (state.flashCount === 0 && state.flashRespawnAt && now >= state.flashRespawnAt) {
     state.flashCount = GRENADE_MAX;
@@ -1566,7 +1616,6 @@ function mainLoop(ts) {
   state.smokeFogAlpha += ((inSmoke ? 1 : 0) - state.smokeFogAlpha) * Math.min(1, dt * 4);
   if ($("hurt-overlay")) $("hurt-overlay").style.opacity = state.hurtAlpha.toFixed(2);
 
-  // 開啟全螢幕地圖時暫停 AR 畫布與 AI 偵測（省電降溫）
   if (isTacMapOpen()) {
     updateTacMap(state, false);
     updateLiveTimers(now);
@@ -1622,22 +1671,25 @@ function mainLoop(ts) {
   const pickBtn = $("btn-pickup-med");
   if (pickBtn) {
     if (nearMed) {
+      const daily = ensureDailyReset(state);
+      const coinTag = daily.medCoinCount < MEDKIT_COIN_DAILY_MAX ? ` · +${MEDKIT_COIN_REWARD}幣` : "";
       pickBtn.classList.remove("hidden");
-      pickBtn.textContent = `＋ 拾取醫療包 (+40 HP · ${nearMed.dist.toFixed(1)}m)`;
+      pickBtn.textContent = `＋ 拾取醫療包 (+${MEDKIT_HEAL} HP${coinTag} · ${nearMed.dist.toFixed(1)}m)`;
     } else {
       pickBtn.classList.add("hidden");
     }
   }
 
   const targets = getProjectedTargets(cw, ch, zoom);
+  const adrAOn = getActiveAdrenaline(state, now) === "adrA";
   targets.forEach((t) => {
     if (t.dead) return;
     const hasShield = t.raw.shieldOn || (t.raw.riotActive && (t.raw.riotHp || 0) > 0);
     const col = t.aiSnapped ? "#2ef2b8" : (hasShield ? "#38bdf8" : "#ff4d5e");
     const x = t.sx - t.w / 2, y = t.sy - t.h / 2;
-    const cLen = Math.max(5, Math.min(12, t.w * 0.28));
+    const cLen = Math.max(5, Math.min(14, t.w * 0.28));
     ctx.strokeStyle = col;
-    ctx.lineWidth = t.aiSnapped ? 2 : 1.6;
+    ctx.lineWidth = (t.aiSnapped || adrAOn) ? 2.2 : 1.6;
     ctx.beginPath();
     ctx.moveTo(x, y + cLen); ctx.lineTo(x, y); ctx.lineTo(x + cLen, y);
     ctx.moveTo(x + t.w - cLen, y); ctx.lineTo(x + t.w, y); ctx.lineTo(x + t.w, y + cLen);
@@ -1672,7 +1724,6 @@ function mainLoop(ts) {
     ctx.fillText(`${Math.round(t.dist)}m${accTag}`, t.sx, y + t.h + 12);
   });
 
-  // 飛行中手榴彈 3D 拋物線與倒數
   state.flyingGrenades.forEach((g) => {
     const prog = clamp((now - g.startMs) / Math.max(1, g.detonateAt - g.startMs), 0, 1);
     const curLat = g.fromLat + (g.lat - g.fromLat) * prog;
@@ -1698,7 +1749,6 @@ function mainLoop(ts) {
     }
   });
 
-  // 飛行中火箭彈與尾焰
   state.flyingRockets.forEach((rk) => {
     const prog = clamp((now - rk.startMs) / Math.max(1, rk.detonateAt - rk.startMs), 0, 1);
     const curLat = rk.fromLat + (rk.lat - rk.fromLat) * prog;
@@ -1722,7 +1772,6 @@ function mainLoop(ts) {
     }
   });
 
-  // 火箭爆炸衝擊波
   state.explosions.forEach((ex) => {
     const prog = clamp((now - ex.startMs) / Math.max(1, ex.endMs - ex.startMs), 0, 1);
     const p = projectGeo(ex.lat, ex.lng, 0, cw, ch, zoom);
@@ -1740,7 +1789,6 @@ function mainLoop(ts) {
     ctx.restore();
   });
 
-  // 遠距 AR 煙霧
   state.smokes.forEach((s) => {
     const p = projectGeo(s.lat, s.lng, 0, cw, ch, zoom);
     if (!p.visible || p.dist > 80) return;
@@ -1751,7 +1799,6 @@ function mainLoop(ts) {
     }
   });
 
-  // 彈道曳光與落點火花
   state.tracers.forEach((tr) => {
     const alpha = clamp((tr.endMs - now) / 220, 0, 1);
     ctx.save();
@@ -1767,7 +1814,7 @@ function mainLoop(ts) {
     ctx.restore();
   });
 
-  // 準心：火箭測距準心 vs 槍械動態散佈準心
+  // 準心：火箭測距準心 vs 槍械動態散佈準心（取消 ±角度，左下固定僅顯示剩餘彈藥數）
   if (state.rocketEquipped) {
     const danger = state.rocketDist <= ROCKET_BLAST_M;
     const col = danger ? "#ff4d5e" : "#fb923c";
@@ -1794,15 +1841,19 @@ function mainLoop(ts) {
     ctx.fillText(msg, cw / 2, ch / 2 + ringR + 18);
     ctx.restore();
   } else {
-    const effSpread = zoom > 1 ? state.spreadDeg * (w.id === "sniper" ? 0.08 : 0.38) : state.spreadDeg;
+    const adrC = getActiveAdrenaline(state, now) === "adrC";
+    const baseEff = zoom > 1 ? state.spreadDeg * (w.id === "sniper" ? 0.08 : 0.38) : state.spreadDeg;
+    const effSpread = baseEff * (adrC ? 0.7 : 1);
     const spreadPx = clamp(effSpread * (cw / (FOV_H_DEG / zoom)), 6, Math.min(cw, ch) * 0.32);
+    const crossCol = adrC ? "#60a5fa" : "#2ef2b8";
+
     ctx.save();
-    ctx.strokeStyle = "rgba(46, 242, 184, 0.5)";
+    ctx.strokeStyle = adrC ? "rgba(96, 165, 250, 0.55)" : "rgba(46, 242, 184, 0.5)";
     ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(cw / 2, ch / 2, spreadPx, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = "#2ef2b8";
+    ctx.strokeStyle = crossCol;
     ctx.lineWidth = 2;
     const g = spreadPx * 0.55;
     ctx.beginPath();
@@ -1811,11 +1862,25 @@ function mainLoop(ts) {
     ctx.moveTo(cw / 2, ch / 2 - g - 8); ctx.lineTo(cw / 2, ch / 2 - g);
     ctx.moveTo(cw / 2, ch / 2 + g); ctx.lineTo(cw / 2, ch / 2 + g + 8);
     ctx.stroke();
-    ctx.fillStyle = "rgba(46,242,184,0.85)";
+    ctx.fillStyle = crossCol;
     ctx.beginPath(); ctx.arc(cw / 2, ch / 2, 2, 0, Math.PI * 2); ctx.fill();
-    ctx.font = "bold 10px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(`±${effSpread.toFixed(1)}°`, cw / 2, ch / 2 + spreadPx + 14);
+
+    // 固定於十字準心左下側：僅顯示剩餘發數（換彈時顯示倒數秒數）
+    const curAmmo = state.ammo[state.weaponIdx];
+    const isReloading = state.reloadingUntil > now;
+    const ammoText = isReloading ? `${((state.reloadingUntil - now) / 1000).toFixed(1)}s` : String(curAmmo);
+    ctx.font = isReloading ? "800 13px ui-monospace, SFMono-Regular, monospace" : "800 19px ui-monospace, SFMono-Regular, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
+    ctx.shadowBlur = 4;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.72)";
+    const ax = cw / 2 - 28;
+    const ay = ch / 2 + 26;
+    ctx.strokeText(ammoText, ax, ay);
+    ctx.fillStyle = isReloading ? "#facc15" : (curAmmo === 0 ? "#ff4d5e" : "#e8f5f2");
+    ctx.fillText(ammoText, ax, ay);
     ctx.restore();
   }
 
@@ -1835,10 +1900,8 @@ function updateWeaponStrip() {
     btn.type = "button";
     const isActive = !state.rocketEquipped && i === state.weaponIdx;
     btn.className = "wp-slot" + (isActive ? " active" : "") + (state.riotActive && i !== 0 ? " locked" : "");
-    const cur = state.ammo[i];
     btn.innerHTML = `
       <span class="wp-name">${w.name}</span>
-      <span class="wp-ammo ${cur === 0 ? "empty" : ""}">${cur}/${w.mag}</span>
       <span class="wp-range">${w.range}m</span>
     `;
     btn.addEventListener("click", () => selectWeapon(i));
@@ -1887,7 +1950,7 @@ function updateHudDom() {
 
 function updateLiveTimers(now) {
   if ($("hud-gps")) $("hud-gps").textContent = state.hasGps ? `GPS ±${Math.round(state.accuracy)}m` : "GPS --";
-  if ($("hud-heading")) $("hud-heading").textContent = `${String(Math.round(state.heading)).padStart(3, "0")}° ${cardinal(state.heading)} · ${Math.round(state.pitch)}°`;
+  if ($("hud-heading")) $("hud-heading").textContent = `${String(Math.round(state.heading)).padStart(3, "0")}°${cardinal(state.heading)} · ${Math.round(state.pitch)}°`;
   if ($("hud-online")) $("hud-online").textContent = `在線 ${state.enemies.size + 1}`;
 
   const flashBtn = $("btn-flash");
@@ -1933,6 +1996,8 @@ function updateLiveTimers(now) {
     deathOv.classList.toggle("hidden", !dead);
     if (dead && $("death-timer")) $("death-timer").textContent = fmtMMSS(state.deadUntil - now);
   }
+
+  updateSupplyAndBuffTimers(state, now);
 }
 
 function openModal(id) {
@@ -1958,7 +2023,7 @@ function renderArmory() {
     row.className = "armory-row";
     row.innerHTML = `
       <div>
-        <b>${w.name}</b>（${w.range}m · ${w.auto ? "連發" : "單發"}）
+        <b>${w.name}</b>（${w.range}m · ${w.auto ? "連發" : "單發"} · 彈匣 ${w.mag}）
         <div class="muted">射速 ${rps} 發/秒 · 換彈 ${(w.reloadMs / 1000).toFixed(1)}s · 傷害 ${w.minDmg}~${w.maxDmg}</div>
         <div class="muted">散佈 ±${w.baseSpread}° → 最大 ±${w.maxSpread}°</div>
       </div>
@@ -2049,7 +2114,7 @@ function openFaceCalib() {
   openModal("modal-calib");
 }
 
-// ── 12. 登入 / 登出 ──
+// ── 12. 登入 / 登出（含新用戶 500 遊戲幣防重複發放） ──
 async function enterBattle(useGoogle) {
   if (!state.fbReady || !state.mockPassed) return;
   clearBootError();
@@ -2070,7 +2135,27 @@ async function enterBattle(useGoogle) {
     state.sessionId = generateSessionId();
     state.loginTs = Date.now();
 
+    // 重置當次階段性狀態
+    state.kills = 0;
+    state.deaths = 0;
+    state.points = 0;
+    state.coins = 0;
+    state.starterClaimed = false;
+    state.inv = createDefaultInv();
+    state.itemCdUntil = createDefaultCd();
+    state.activeBuff = null;
+    state.daily = null;
+    state.supplyOpen = false;
+    state.rockets = 0;
+    state.revives = 0;
+    state.shieldLockUntil = 0;
+    state.riotBrokenUntil = 0;
+    state.riotHp = RIOT_MAX_HP;
+    state.deadUntil = 0;
+    state.hp = 100;
+
     let tookOver = false;
+    let cloudClaimed = false;
     const { doc, getDoc } = state.fb;
     const snap = await getDoc(doc(state.db, "players", state.uid));
     if (snap.exists()) {
@@ -2081,6 +2166,10 @@ async function enterBattle(useGoogle) {
       state.kills = d.kills || 0;
       state.deaths = d.deaths || 0;
       state.points = d.points || 0;
+      state.coins = Math.max(0, Number(d.coins || 0));
+      cloudClaimed = Boolean(d.starterClaimed);
+      state.inv = normalizeInv(d.inv);
+      state.daily = d.daily || null;
       state.rockets = d.rockets || 0;
       state.revives = d.revives || 0;
       state.shieldLockUntil = d.shieldLockUntil || 0;
@@ -2089,6 +2178,9 @@ async function enterBattle(useGoogle) {
       state.deadUntil = d.deadUntil || 0;
       state.hp = state.deadUntil > state.loginTs ? 0 : (d.hp ?? 100);
     }
+
+    ensureDailyReset(state);
+    const gotStarter = claimStarterCoins(state, state.isGoogle, cloudClaimed);
 
     try {
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
@@ -2106,10 +2198,12 @@ async function enterBattle(useGoogle) {
 
     spawnMedkits();
     updateWeaponStrip();
+    renderSupplyStrip();
     updateHudDom();
 
     await syncSelf(true);
     attachListeners();
+    if (gotStarter) showToast(`🎁 新用戶歡迎禮：獲得 ${STARTER_COINS} 遊戲幣！`, 3000);
     if (tookOver) showToast("⚠️ 已接管其他裝置的在線連線", 2600);
     await startSensorsAndCamera();
   } catch (err) {
@@ -2136,6 +2230,7 @@ async function logoutGame(kicked = false, reason = "") {
   state.firing = false;
   state.riotActive = false;
   state.rocketEquipped = false;
+  state.activeBuff = null;
   state.enemies.clear();
   closeModals();
   $("game-screen")?.classList.remove("active");
@@ -2149,7 +2244,6 @@ function bindUiEvents() {
   on("btn-guest-login", "click", () => enterBattle(false));
   on("btn-google-login", "click", () => enterBattle(true));
 
-  // 地圖開啟入口（點雷達、雷達標籤或右上角 🗺️）
   on("radar-wrap", "click", () => { state.firing = false; openTacMap(); });
   on("radar-tag", "click", () => { state.firing = false; openTacMap(); });
   on("btn-map", "click", () => { state.firing = false; openTacMap(); });
@@ -2202,12 +2296,7 @@ function bindUiEvents() {
     playGunSound(WEAPONS[state.weaponIdx].id, e.target.value);
   });
 
-  on("btn-shop", "click", () => {
-    if ($("shop-pts")) $("shop-pts").textContent = state.points;
-    if ($("shop-rockets")) $("shop-rockets").textContent = state.rockets;
-    if ($("shop-revives")) $("shop-revives").textContent = state.revives;
-    openModal("modal-shop");
-  });
+  on("btn-shop", "click", () => openShopModal());
   on("btn-rank", "click", () => { openModal("modal-rank"); renderLeaderboard(); });
   on("btn-settings", "click", () => {
     if ($("stat-skipped")) $("stat-skipped").textContent = state.stats.skipped;
@@ -2229,24 +2318,27 @@ function bindUiEvents() {
     if (state.points < ROCKET_COST) { showToast("積分不足"); return; }
     state.points -= ROCKET_COST;
     state.rockets += 1;
-    if ($("shop-pts")) $("shop-pts").textContent = state.points;
-    if ($("shop-rockets")) $("shop-rockets").textContent = state.rockets;
-    updateHudDom(); syncSelf(true);
+    playTone("hit");
+    renderShopModal();
+    updateHudDom();
+    syncSelf(true);
   });
   on("btn-buy-revive", "click", () => {
     if (state.points < REVIVE_COST) { showToast("積分不足"); return; }
     state.points -= REVIVE_COST;
     state.revives += 1;
-    if ($("shop-pts")) $("shop-pts").textContent = state.points;
-    if ($("shop-revives")) $("shop-revives").textContent = state.revives;
-    updateHudDom(); syncSelf(true);
+    playTone("hit");
+    renderShopModal();
+    updateHudDom();
+    syncSelf(true);
   });
   on("btn-use-revive", "click", () => {
     if (state.revives <= 0) { showToast("沒有復活卷"); return; }
     state.revives -= 1;
     state.deadUntil = 0;
     state.hp = 100;
-    updateHudDom(); syncSelf(true);
+    updateHudDom();
+    syncSelf(true);
     showToast("🎟️ 已立即復活！");
   });
 
@@ -2262,7 +2354,6 @@ function bindUiEvents() {
   });
   on("btn-logout", "click", () => logoutGame(false));
 
-  // 同瀏覽器多分頁即時互踢
   window.addEventListener("storage", (e) => {
     if (e.key !== SESSION_STORAGE_KEY || !e.newValue || !state.inGame) return;
     try {
@@ -2288,6 +2379,16 @@ try {
     offsetLatLng,
     showToast,
     onSetRocketDist: (d) => setRocketDist(d, true),
+  });
+  initShopUi({
+    getState: () => state,
+    showToast,
+    playTone,
+    syncSelf,
+    openModal,
+    updateHudDom,
+    fmtMMSS,
+    RIOT_MAX_HP,
   });
   bindUiEvents();
   runAntiMockGpsCheck();
