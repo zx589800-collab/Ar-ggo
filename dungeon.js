@@ -1,17 +1,20 @@
 // ==========================================================
 // GLOBAL AR HUNT v8.5 3D - 獨立地區副本模組 (dungeon.js)
-// 自動抓取 OSM 公園/園區/聚會所 + 隨機空投 + 場地獨佔鎖 + 2小時冷卻
+// 5 色固定公園副本 + 每 6 小時全服輪替 + 地獄 Boss (4h 冷卻 / 地獄鑰匙)
+// + 隨機空投 + 場地獨佔鎖
 // ==========================================================
 
-export const DUNGEON_COOLDOWN_MS = 2 * 60 * 60 * 1000; // 場地冷卻 2 小時
-export const SLOT_EXPIRE_MS = 12 * 60 * 1000;          // 斷線超時自動釋放 (12 分鐘)
-export const SITE_TRIGGER_M = 80;                      // 公園據點可開啟距離
-export const AIRDROP_TRIGGER_M = 110;                  // 空投可開戰距離
-export const AIRDROP_LOOT_M = 5;                       // 空投清完後開箱距離
-export const AIRDROP_LIFESPAN_MS = 15 * 60 * 1000;     // 空投存在 15 分鐘
-export const AIRDROP_MIN_INTERVAL_MS = 8 * 60 * 1000;  // 空投最短間隔 8 分鐘
-export const AIRDROP_MAX_INTERVAL_MS = 12 * 60 * 1000; // 空投最長間隔 12 分鐘
-export const AIRDROP_HARD_CHANCE = 0.3;                // 30% 機率刷出困難紅箱
+export const DUNGEON_COOLDOWN_MS = 2 * 60 * 60 * 1000;      // 普/困場地冷卻 2 小時
+export const DUNGEON_HELL_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 地獄場地冷卻 4 小時
+export const DUNGEON_ROTATION_HOURS = 6;                    // 每 6 小時全服輪替 (00/06/12/18)
+export const SLOT_EXPIRE_MS = 12 * 60 * 1000;               // 斷線超時自動釋放 (12 分鐘)
+export const SITE_TRIGGER_M = 80;                           // 公園據點可開啟距離
+export const AIRDROP_TRIGGER_M = 110;                       // 空投可開戰距離
+export const AIRDROP_LOOT_M = 5;                            // 空投清完後開箱距離
+export const AIRDROP_LIFESPAN_MS = 15 * 60 * 1000;          // 空投存在 15 分鐘
+export const AIRDROP_MIN_INTERVAL_MS = 8 * 60 * 1000;       // 空投最短間隔 8 分鐘
+export const AIRDROP_MAX_INTERVAL_MS = 12 * 60 * 1000;      // 空投最長間隔 12 分鐘
+export const AIRDROP_HARD_CHANCE = 0.3;                     // 30% 機率刷出困難紅箱
 
 const OSM_SEARCH_RADIUS_M = 1500;
 const OSM_CACHE_KEY = "ar_osm_dungeon_sites_v1";
@@ -25,6 +28,82 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass.kumi.systems/api/interpreter",
 ];
 
+// 5 種固定公園副本配置（總權重 100）
+export const PARK_VARIANTS = [
+  {
+    id: "tower_normal",
+    modeId: "tower",
+    difficulty: "normal",
+    label: "訊號塔防衛 · 普通",
+    shortTag: "防衛·普",
+    diffName: "普通",
+    icon: "📡",
+    color: "#818cf8",       // 靛藍紫
+    strokeColor: "#ffffff",
+    weight: 30,
+    cooldownMs: DUNGEON_COOLDOWN_MS,
+    keyId: "dungeonKey",
+  },
+  {
+    id: "tower_hard",
+    modeId: "tower",
+    difficulty: "hard",
+    label: "訊號塔防衛 · 困難",
+    shortTag: "防衛·困",
+    diffName: "困難 ×1.5",
+    icon: "📡",
+    color: "#a855f7",       // 亮紫色
+    strokeColor: "#ffffff",
+    weight: 20,
+    cooldownMs: DUNGEON_COOLDOWN_MS,
+    keyId: "dungeonKey",
+  },
+  {
+    id: "boss_normal",
+    modeId: "boss",
+    difficulty: "normal",
+    label: "據點攻堅 · 普通",
+    shortTag: "攻堅·普",
+    diffName: "普通",
+    icon: "💀",
+    color: "#ec4899",       // 桃紅色
+    strokeColor: "#ffffff",
+    weight: 25,
+    cooldownMs: DUNGEON_COOLDOWN_MS,
+    keyId: "dungeonKey",
+  },
+  {
+    id: "boss_hard",
+    modeId: "boss",
+    difficulty: "hard",
+    label: "據點攻堅 · 困難",
+    shortTag: "攻堅·困",
+    diffName: "困難 ×1.5",
+    icon: "💀",
+    color: "#f97316",       // 深橘色
+    strokeColor: "#ffffff",
+    weight: 15,
+    cooldownMs: DUNGEON_COOLDOWN_MS,
+    keyId: "dungeonKey",
+  },
+  {
+    id: "boss_hell",
+    modeId: "boss",
+    difficulty: "hell",
+    label: "據點攻堅 · 地獄",
+    shortTag: "攻堅·地獄",
+    diffName: "地獄 ×2",
+    icon: "🔥",
+    color: "#9f1239",       // 暗血紅
+    strokeColor: "#fbbf24", // 金框
+    weight: 10,
+    cooldownMs: DUNGEON_HELL_COOLDOWN_MS,
+    keyId: "hellKey",
+  },
+];
+
+const VARIANT_BY_ID = Object.fromEntries(PARK_VARIANTS.map((v) => [v.id, v]));
+
 // 隨機掉落道具池（對應 shop.js 的 state.inv 欄位）
 export const DROP_ITEM_POOL = [
   { id: "plate", name: "抗彈板", icon: "🛡️", weight: 28 },
@@ -34,7 +113,7 @@ export const DROP_ITEM_POOL = [
   { id: "adrC", name: "腎上腺素 C 型", icon: "🔵", weight: 14 },
 ];
 
-// 三大副本模式與獎勵（困難 = 普通 × 1.5，四捨五入）
+// 三大副本模式與獎勵（困難 = 普通 ×1.5 四捨五入；地獄 = 普通 ×2）
 export const DUNGEON_MODES = {
   tower: {
     id: "tower",
@@ -62,6 +141,7 @@ export const DUNGEON_MODES = {
     rewards: {
       normal: { coins: 400, leaderPts: 10, memberPts: 5, dropMin: 0, dropMax: 0 },
       hard:   { coins: 600, leaderPts: 15, memberPts: 8, dropMin: 0, dropMax: 0 },
+      hell:   { coins: 800, leaderPts: 20, memberPts: 10, dropMin: 0, dropMax: 0 },
     },
   },
   airdrop: {
@@ -81,33 +161,126 @@ export const DUNGEON_MODES = {
 };
 
 export const SITE_COLORS = {
-  idle: "#a855f7",        // 可挑戰公園據點（紫）
-  active: "#ef4444",      // 其他隊伍挑戰中（紅）
-  activeSelf: "#38bdf8",  // 自己／我方挑戰中（藍）
-  cooldown: "#64748b",    // 2 小時冷卻中（灰）
-  test: "#e879f9",        // 測試據點（亮紫）
-  airdropNormal: "#f59e0b", // 普通空投（金）
-  airdropHard: "#dc2626",   // 困難空投（紅箱）
+  towerNormal: "#818cf8",
+  towerHard: "#a855f7",
+  bossNormal: "#ec4899",
+  bossHard: "#f97316",
+  bossHell: "#9f1239",
+  bossHellStroke: "#fbbf24",
+  idle: "#818cf8",
+  active: "#ef4444",
+  activeSelf: "#38bdf8",
+  cooldown: "#64748b",
+  airdropNormal: "#f59e0b",
+  airdropHard: "#dc2626",
 };
 
 let deps = null;
-let parkSites = [];       // 從 OSM 抓取的固定據點
-let testSite = null;      // 室內測試據點
-let activeAirdrop = null; // 當前隨機空投事件
+let parkSites = [];             // 從 OSM 抓取的固定據點
+let testSite = null;            // 室內測試據點
+let testVariantId = "tower_normal";
+let activeAirdrop = null;       // 當前隨機空投事件
 let nextAirdropAt = 0;
-let slotMap = new Map();  // siteId -> Firestore dungeon_slots 文件
+let slotMap = new Map();        // siteId -> Firestore dungeon_slots 文件
 let localTestSlots = new Map(); // 測試據點用的本機冷卻紀錄
 let slotUnsub = null;
 let lastFetchLat = null;
 let lastFetchLng = null;
 let isFetchingOsm = false;
 let lastOsmStatus = "尚未掃描";
+let lastRotationKey = "";
 
 const nowMs = () => (typeof deps?.now === "function" ? deps.now() : Date.now());
+
+function hashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function getRotationKey(ts = nowMs()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const block = Math.floor(d.getHours() / DUNGEON_ROTATION_HOURS); // 0, 1, 2, 3
+  return `${y}-${m}-${day}_b${block}`;
+}
+
+export function getNextRotationMs(ts = nowMs()) {
+  const d = new Date(ts);
+  const nextBlockHour = (Math.floor(d.getHours() / DUNGEON_ROTATION_HOURS) + 1) * DUNGEON_ROTATION_HOURS;
+  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate(), nextBlockHour, 0, 0, 0);
+  return Math.max(0, next.getTime() - ts);
+}
+
+export function checkDungeonRotation(ts = nowMs()) {
+  const key = getRotationKey(ts);
+  if (lastRotationKey && key !== lastRotationKey) {
+    lastRotationKey = key;
+    deps?.showToast?.("🔄 地區副本已完成 6 小時輪替！", 2400);
+    deps?.onSitesUpdated?.();
+    return true;
+  }
+  lastRotationKey = key;
+  return false;
+}
+
+export function getParkVariantForSite(siteId, ts = nowMs()) {
+  if (!siteId) return PARK_VARIANTS[0];
+  if (siteId === "test_site_local") {
+    return VARIANT_BY_ID[testVariantId] || PARK_VARIANTS[0];
+  }
+  const key = `${siteId}::${getRotationKey(ts)}`;
+  const totalW = PARK_VARIANTS.reduce((s, v) => s + v.weight, 0);
+  const roll = (hashString(key) % (totalW * 10)) / 10;
+  let acc = 0;
+  for (const v of PARK_VARIANTS) {
+    acc += v.weight;
+    if (roll < acc) return v;
+  }
+  return PARK_VARIANTS[0];
+}
+
+export function getSiteVariant(site, ts = nowMs()) {
+  if (!site) return PARK_VARIANTS[0];
+  if (site.isAirdrop) {
+    const isHard = site.difficulty === "hard";
+    return {
+      id: isHard ? "airdrop_hard" : "airdrop_normal",
+      modeId: "airdrop",
+      difficulty: isHard ? "hard" : "normal",
+      label: isHard ? "高價值空投 · 困難紅箱" : "高價值空投 · 普通",
+      shortTag: isHard ? "紅箱空投" : "普通空投",
+      diffName: isHard ? "困難 ×1.5" : "普通",
+      icon: isHard ? "🟥" : "📦",
+      color: isHard ? SITE_COLORS.airdropHard : SITE_COLORS.airdropNormal,
+      strokeColor: "#ffffff",
+      cooldownMs: 0,
+      keyId: "",
+    };
+  }
+  return getParkVariantForSite(site.id, ts);
+}
+
+export function getSiteCooldownMs(difficulty) {
+  return difficulty === "hell" ? DUNGEON_HELL_COOLDOWN_MS : DUNGEON_COOLDOWN_MS;
+}
+
+export function getRequiredKeyMeta(difficulty) {
+  if (difficulty === "hell") {
+    return { keyId: "hellKey", name: "地獄副本鑰匙", icon: "🗝️", price: 400, cdHours: 4 };
+  }
+  return { keyId: "dungeonKey", name: "副本鑰匙", icon: "🔑", price: 150, cdHours: 2 };
+}
 
 export function initDungeon(options) {
   deps = options;
   const now = nowMs();
+  lastRotationKey = getRotationKey(now);
   // 登入後 2～4 分鐘先刷第一次隨機空投，方便體驗
   nextAirdropAt = now + (2 + Math.random() * 2) * 60 * 1000;
   loadCachedParkSites();
@@ -117,9 +290,11 @@ export function getDungeonStats() {
   return {
     parkCount: parkSites.length,
     hasTestSite: Boolean(testSite),
+    testVariantId,
     hasAirdrop: Boolean(activeAirdrop),
     osmStatus: lastOsmStatus,
     isFetchingOsm,
+    nextRotationMs: getNextRotationMs(),
   };
 }
 
@@ -191,7 +366,6 @@ function parseOverpassElements(elements, originLat, originLng) {
     });
   }
 
-  // 有正式名稱優先，其次依距離由近到遠排序，避免重疊多邊形重複出點
   rawList.sort((a, b) => {
     if (a.hasName !== b.hasName) return a.hasName ? -1 : 1;
     return a.dist - b.dist;
@@ -287,6 +461,17 @@ export async function refreshNearbyParkSites(lat, lng, force = false) {
 
 // ── 2. 室內測試據點與隨機空投事件 ──
 
+export function setTestSiteVariant(variantId) {
+  if (!VARIANT_BY_ID[variantId]) return testVariantId;
+  testVariantId = variantId;
+  deps?.onSitesUpdated?.();
+  return testVariantId;
+}
+
+export function getTestSiteVariant() {
+  return testVariantId;
+}
+
 export function setTestSiteEnabled(enabled, lat, lng, heading = 0) {
   if (!enabled) {
     testSite = null;
@@ -355,6 +540,7 @@ export function removeActiveAirdrop() {
 }
 
 export function stepAirdropSpawner(lat, lng, inDungeon = false, now = nowMs()) {
+  if (!inDungeon) checkDungeonRotation(now);
   if (activeAirdrop && !inDungeon && now >= activeAirdrop.expiresAt) {
     activeAirdrop = null;
     deps?.showToast?.("📦 附近的空投補給已逾時消失", 2000);
@@ -383,15 +569,15 @@ export function getActiveAirdrop() {
   return activeAirdrop;
 }
 
-// ── 3. Firestore 場地獨佔鎖與 2 小時冷卻監聽 ──
+// ── 3. Firestore 場地獨佔鎖與冷卻監聽（涵蓋 4 小時地獄冷卻） ──
 
 export function attachDungeonSlotListener(db, fb) {
   detachDungeonSlotListener();
   if (!db || !fb) return;
   try {
     const { collection, query, where, onSnapshot } = fb;
-    // 單一欄位索引查詢：只同步近 2 小時內有異動的場地，節省讀取額度
-    const cutoff = nowMs() - DUNGEON_COOLDOWN_MS - 60000;
+    // 單一欄位索引查詢：只同步近 4 小時內有異動的場地
+    const cutoff = nowMs() - DUNGEON_HELL_COOLDOWN_MS - 60000;
     const q = query(collection(db, "dungeon_slots"), where("updatedAt", ">=", cutoff));
     slotUnsub = onSnapshot(q, (snap) => {
       snap.docChanges().forEach((chg) => {
@@ -457,10 +643,16 @@ export function getSiteStatus(site, state, now = nowMs()) {
   return { status: "idle", cooldownLeftMs: 0, expiresLeftMs: 0, slot, isMine: false };
 }
 
-// 嘗試佔用場地（含 PvP 鎖定檢查、距離檢查、防搶點 Transaction 與鑰匙跳冷卻）
+// 嘗試佔用場地（固定採用據點所屬副本類型；依難度檢查普通鑰匙或地獄鑰匙）
 export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey, state) {
   const now = nowMs();
   if (!site) return { ok: false, error: "找不到該副本據點。" };
+
+  const variant = getSiteVariant(site, now);
+  const finalMode = variant.modeId || modeId;
+  const finalDiff = variant.difficulty || difficulty;
+  const keyMeta = getRequiredKeyMeta(finalDiff);
+  const ownedKeyCount = Number(state.inv?.[keyMeta.keyId] || 0);
 
   if (now < (state.deadUntil || 0)) {
     return { ok: false, error: "陣亡期間無法開啟副本。" };
@@ -486,7 +678,7 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
       removeActiveAirdrop();
       return { ok: false, error: "此空投已逾時消失。" };
     }
-    return { ok: true, consumedKey: false, prevCooldownUntil: 0 };
+    return { ok: true, consumedKey: false, consumedKeyId: "", prevCooldownUntil: 0, variant };
   }
 
   const newSlotPayload = {
@@ -496,8 +688,9 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
     ownerName: state.codename,
     partyKey: state.partyKey || "",
     partyCode: state.partyCode || "",
-    mode: modeId,
-    difficulty,
+    mode: finalMode,
+    difficulty: finalDiff,
+    variantId: variant.id,
     status: "active",
     startedAt: now,
     expiresAt: now + SLOT_EXPIRE_MS,
@@ -511,10 +704,10 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
     const inCd = cur && (cur.cooldownUntil || 0) > now;
     if (inCd) {
       if (!useKey) {
-        return { ok: false, error: "測試據點冷卻中，可使用副本鑰匙跳過或在設定頁重置。" };
+        return { ok: false, error: `測試據點冷卻中，可使用 ${keyMeta.icon} ${keyMeta.name}跳過或在設定頁重置。` };
       }
-      if ((state.inv?.dungeonKey || 0) <= 0) {
-        return { ok: false, error: "沒有副本鑰匙（請至遊戲幣商店以 150 幣購買）。" };
+      if (ownedKeyCount <= 0) {
+        return { ok: false, error: `沒有${keyMeta.name}（請至遊戲幣商店以 ${keyMeta.price} 幣購買）。` };
       }
     }
     localTestSlots.set(site.id, newSlotPayload);
@@ -522,7 +715,9 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
     return {
       ok: true,
       consumedKey: Boolean(inCd && useKey),
+      consumedKeyId: inCd && useKey ? keyMeta.keyId : "",
       prevCooldownUntil: inCd ? cur.cooldownUntil : 0,
+      variant,
     };
   }
 
@@ -547,11 +742,11 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
           const inCd = (d.cooldownUntil || 0) > now;
           if (inCd) {
             if (!useKey) {
-              const left = deps?.fmtMMSS ? deps.fmtMMSS(d.cooldownUntil - now) : "2 小時內";
-              throw new Error(`此場地冷卻中（剩 ${left}），可使用 🔑 副本鑰匙立即跳過。`);
+              const left = deps?.fmtMMSS ? deps.fmtMMSS(d.cooldownUntil - now) : `${keyMeta.cdHours} 小時內`;
+              throw new Error(`此場地冷卻中（剩 ${left}），可使用 ${keyMeta.icon} ${keyMeta.name}立即跳過。`);
             }
-            if ((state.inv?.dungeonKey || 0) <= 0) {
-              throw new Error("沒有副本鑰匙（請至遊戲幣商店以 150 幣購買）。");
+            if (ownedKeyCount <= 0) {
+              throw new Error(`沒有${keyMeta.name}（請至遊戲幣商店以 ${keyMeta.price} 幣購買）。`);
             }
             consumedKey = true;
             prevCooldownUntil = d.cooldownUntil;
@@ -567,8 +762,8 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
           return { ok: false, error: "此場地已有其他隊伍挑戰中。" };
         }
         if ((d.cooldownUntil || 0) > now) {
-          if (!useKey) return { ok: false, error: "此場地冷卻中，請使用 🔑 副本鑰匙跳過。" };
-          if ((state.inv?.dungeonKey || 0) <= 0) return { ok: false, error: "沒有副本鑰匙。" };
+          if (!useKey) return { ok: false, error: `此場地冷卻中，請使用 ${keyMeta.icon} ${keyMeta.name}跳過。` };
+          if (ownedKeyCount <= 0) return { ok: false, error: `沒有${keyMeta.name}。` };
           consumedKey = true;
           prevCooldownUntil = d.cooldownUntil;
         }
@@ -578,17 +773,25 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
 
     slotMap.set(site.id, newSlotPayload);
     deps?.onSitesUpdated?.();
-    return { ok: true, consumedKey, prevCooldownUntil };
+    return {
+      ok: true,
+      consumedKey,
+      consumedKeyId: consumedKey ? keyMeta.keyId : "",
+      prevCooldownUntil,
+      variant,
+    };
   } catch (err) {
     return { ok: false, error: err?.message || "場地佔用失敗，請稍後再試。" };
   }
 }
 
-// 結束副本時釋放場地（通關 -> 2 小時冷卻；失敗／撤退 -> 不進入冷卻）
-export async function releaseSiteSlot(db, fb, site, state, cleared, prevCooldownUntil = 0) {
+// 結束副本時釋放場地（通關 -> 普/困 2 小時、地獄 4 小時；失敗／撤退 -> 不進入冷卻）
+export async function releaseSiteSlot(db, fb, site, state, cleared, prevCooldownUntil = 0, difficulty = null) {
   if (!site || site.isAirdrop) return;
   const now = nowMs();
-  const nextCooldown = cleared ? (now + DUNGEON_COOLDOWN_MS) : (prevCooldownUntil > now ? prevCooldownUntil : 0);
+  const resolvedDiff = difficulty || getSiteVariant(site, now).difficulty;
+  const cdMs = getSiteCooldownMs(resolvedDiff);
+  const nextCooldown = cleared ? (now + cdMs) : (prevCooldownUntil > now ? prevCooldownUntil : 0);
   const payload = {
     siteId: site.id,
     siteName: site.name,
@@ -596,6 +799,7 @@ export async function releaseSiteSlot(db, fb, site, state, cleared, prevCooldown
     ownerName: state.codename,
     partyKey: state.partyKey || "",
     partyCode: state.partyCode || "",
+    difficulty: resolvedDiff,
     status: nextCooldown > now ? "cooldown" : "idle",
     expiresAt: 0,
     cooldownUntil: nextCooldown,
@@ -644,24 +848,31 @@ export function buildDungeonMapMarkers(state, onSelectSite, now = nowMs()) {
       continue;
     }
 
+    const v = getSiteVariant(site, now);
     const st = getSiteStatus(site, state, now);
-    let color = site.isTest ? SITE_COLORS.test : SITE_COLORS.idle;
+    let color = v.color;
+    let strokeColor = v.strokeColor || "#ffffff";
     let tag = "可挑戰";
+
     if (st.status === "active") {
-      color = st.isMine ? SITE_COLORS.activeSelf : SITE_COLORS.active;
+      strokeColor = st.isMine ? SITE_COLORS.activeSelf : SITE_COLORS.active;
       tag = st.isMine ? "我方進行中" : `🔒 ${st.ownerLabel} 挑戰中`;
     } else if (st.status === "cooldown") {
       color = SITE_COLORS.cooldown;
+      strokeColor = "#cbd5e1";
       tag = `⏳ 冷卻 ${fmtCooldownShort(st.cooldownLeftMs)}`;
     }
 
+    const prefix = site.isTest ? "🧪 " : `${v.icon} `;
     items.push({
       id: site.id,
       lat: site.lat,
       lng: site.lng,
       radiusM: site.isTest ? 20 : SITE_TRIGGER_M,
       color,
-      label: `${site.icon} ${site.name} · ${tag} · ${dist}m`,
+      strokeColor,
+      isHell: v.difficulty === "hell",
+      label: `${prefix}${site.name} [${v.shortTag}] · ${tag} · ${dist}m`,
       onClick: () => onSelectSite?.(site),
     });
   }
@@ -675,13 +886,13 @@ export function scaleMobHp(baseHp, teamCount = 1) {
   return Math.round(baseHp * (1 + 0.6 * (n - 1)));
 }
 
-function makeMob(spec, idx, centerLat, centerLng, teamCount, isHard, floor, now) {
+function makeMob(spec, idx, centerLat, centerLng, teamCount, difficulty, floor, now) {
   const bear = spec.bear ?? Math.random() * 360;
   const dist = spec.dist ?? (24 + Math.random() * 28);
   const pos = deps?.offsetLatLng
     ? deps.offsetLatLng(centerLat, centerLng, dist, bear)
     : { lat: centerLat, lng: centerLng };
-  const dmgMult = isHard ? 1.4 : 1;
+  const dmgMult = difficulty === "hell" ? 1.8 : (difficulty === "hard" ? 1.4 : 1);
   const hp = scaleMobHp(spec.hp, teamCount);
   const armor = spec.armor ? scaleMobHp(spec.armor, teamCount) : 0;
 
@@ -714,6 +925,7 @@ function makeMob(spec, idx, centerLat, centerLng, teamCount, isHard, floor, now)
 
 export function buildWaveMobs(modeId, difficulty, waveNum, centerLat, centerLng, teamCount = 1, floor = 1, now = nowMs()) {
   const isHard = difficulty === "hard";
+  const isHell = difficulty === "hell";
   const specs = [];
 
   const rusher = (hp, name = "突擊兵") => ({
@@ -743,48 +955,74 @@ export function buildWaveMobs(modeId, difficulty, waveNum, centerLat, centerLng,
       else specs.push(shield(280, 200), shield(280, 200), shooter(230), shooter(230), rusher(320, "菁英突擊"), rusher(320, "菁英突擊"));
     }
   } else if (modeId === "boss") {
-    specs.push({
-      kind: "boss",
-      name: isHard ? "據點首領 (困難)" : "據點首領",
-      isBoss: true,
-      hp: isHard ? 2000 : 1200,
-      armor: isHard ? 700 : 400,
-      dmg: 14,
-      ultDmg: isHard ? 70 : 45,
-      range: 85,
-      stopDist: 28,
-      speed: 1.5,
-      attackMs: 2300,
-      dist: 34,
-      summonMarks: isHard ? [0.65, 0.3] : [0.5],
-    });
+    if (isHell) {
+      specs.push({
+        kind: "boss",
+        name: "據點首領 (地獄)",
+        isBoss: true,
+        hp: 3000,
+        armor: 1000,
+        dmg: 14,
+        ultDmg: 95,
+        range: 90,
+        stopDist: 28,
+        speed: 1.65,
+        attackMs: 2100,
+        dist: 34,
+        summonMarks: [0.75, 0.5, 0.25],
+      });
+    } else {
+      specs.push({
+        kind: "boss",
+        name: isHard ? "據點首領 (困難)" : "據點首領",
+        isBoss: true,
+        hp: isHard ? 2000 : 1200,
+        armor: isHard ? 700 : 400,
+        dmg: 14,
+        ultDmg: isHard ? 70 : 45,
+        range: 85,
+        stopDist: 28,
+        speed: 1.5,
+        attackMs: 2300,
+        dist: 34,
+        summonMarks: isHard ? [0.65, 0.3] : [0.5],
+      });
+    }
   }
 
-  // 均勻分散在 360° 方位角，避免全部疊在一起
   const baseAngle = Math.random() * 360;
   return specs.map((sp, i) => {
     sp.bear = (baseAngle + (360 / Math.max(1, specs.length)) * i + (Math.random() * 24 - 12) + 360) % 360;
-    return makeMob(sp, i, centerLat, centerLng, teamCount, isHard, floor, now);
+    return makeMob(sp, i, centerLat, centerLng, teamCount, difficulty, floor, now);
   });
 }
 
 export function buildBossSummonMobs(difficulty, centerLat, centerLng, teamCount = 1, floor = 1, now = nowMs()) {
-  const isHard = difficulty === "hard";
-  const specs = isHard
-    ? [
-        { kind: "shield", name: "首領護衛盾", hp: 220, armor: 150, dmg: 10, range: 24, stopDist: 14, speed: 1.8, attackMs: 1800, dist: 24 },
-        { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 22 },
-        { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 26 },
-      ]
-    : [
-        { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 3.0, attackMs: 1300, dist: 22 },
-        { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 3.0, attackMs: 1300, dist: 26 },
-        { kind: "shooter", name: "首領射手", hp: 140, armor: 0, dmg: 11, range: 90, stopDist: 40, speed: 1.4, attackMs: 2600, dist: 38 },
-      ];
+  let specs;
+  if (difficulty === "hell") {
+    specs = [
+      { kind: "shield", name: "地獄護衛盾", hp: 280, armor: 200, dmg: 11, range: 24, stopDist: 14, speed: 1.9, attackMs: 1700, dist: 24 },
+      { kind: "rusher", name: "地獄突擊兵", hp: 260, armor: 0, dmg: 9, range: 16, stopDist: 9, speed: 3.2, attackMs: 1150, dist: 22 },
+      { kind: "rusher", name: "地獄突擊兵", hp: 260, armor: 0, dmg: 9, range: 16, stopDist: 9, speed: 3.2, attackMs: 1150, dist: 26 },
+      { kind: "shooter", name: "地獄狙擊手", hp: 240, armor: 0, dmg: 12, range: 95, stopDist: 42, speed: 1.5, attackMs: 2400, dist: 40 },
+    ];
+  } else if (difficulty === "hard") {
+    specs = [
+      { kind: "shield", name: "首領護衛盾", hp: 220, armor: 150, dmg: 10, range: 24, stopDist: 14, speed: 1.8, attackMs: 1800, dist: 24 },
+      { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 22 },
+      { kind: "rusher", name: "首領突擊兵", hp: 220, armor: 0, dmg: 8, range: 16, stopDist: 9, speed: 3.1, attackMs: 1200, dist: 26 },
+    ];
+  } else {
+    specs = [
+      { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 3.0, attackMs: 1300, dist: 22 },
+      { kind: "rusher", name: "首領突擊兵", hp: 150, armor: 0, dmg: 7, range: 16, stopDist: 9, speed: 3.0, attackMs: 1300, dist: 26 },
+      { kind: "shooter", name: "首領射手", hp: 140, armor: 0, dmg: 11, range: 90, stopDist: 40, speed: 1.4, attackMs: 2600, dist: 38 },
+    ];
+  }
   const baseAngle = Math.random() * 360;
   return specs.map((sp, i) => {
     sp.bear = (baseAngle + (360 / specs.length) * i) % 360;
-    return makeMob(sp, i, centerLat, centerLng, teamCount, isHard, floor, now);
+    return makeMob(sp, i, centerLat, centerLng, teamCount, difficulty, floor, now);
   });
 }
 
@@ -809,7 +1047,7 @@ export function rollRandomDropItems(minCount, maxCount) {
 export function getModeReward(modeId, difficulty, isLeader = true) {
   const mode = DUNGEON_MODES[modeId];
   if (!mode) return { coins: 0, pts: 0, dropMin: 0, dropMax: 0 };
-  const r = mode.rewards[difficulty === "hard" ? "hard" : "normal"];
+  const r = mode.rewards[difficulty] || mode.rewards.normal;
   return {
     coins: r.coins,
     pts: isLeader ? r.leaderPts : r.memberPts,
