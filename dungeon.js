@@ -1,7 +1,7 @@
 // ==========================================================
 // GLOBAL AR HUNT v8.5 3D - 獨立地區副本模組 (dungeon.js)
 // 5 色固定公園副本 + 每 6 小時全服輪替 + 地獄 Boss (4h 冷卻 / 地獄鑰匙)
-// + 隨機空投 + 場地獨佔鎖
+// + 隨機空投 + 場地獨佔鎖（測試據點免冷卻／免鑰匙）
 // ==========================================================
 
 export const DUNGEON_COOLDOWN_MS = 2 * 60 * 60 * 1000;      // 普/困場地冷卻 2 小時
@@ -182,7 +182,7 @@ let testVariantId = "tower_normal";
 let activeAirdrop = null;       // 當前隨機空投事件
 let nextAirdropAt = 0;
 let slotMap = new Map();        // siteId -> Firestore dungeon_slots 文件
-let localTestSlots = new Map(); // 測試據點用的本機冷卻紀錄
+let localTestSlots = new Map(); // 測試據點進行中狀態（不寫冷卻）
 let slotUnsub = null;
 let lastFetchLat = null;
 let lastFetchLng = null;
@@ -475,6 +475,7 @@ export function getTestSiteVariant() {
 export function setTestSiteEnabled(enabled, lat, lng, heading = 0) {
   if (!enabled) {
     testSite = null;
+    localTestSlots.delete("test_site_local");
     deps?.onSitesUpdated?.();
     return null;
   }
@@ -611,7 +612,23 @@ export function getSiteStatus(site, state, now = nowMs()) {
       isMine: false,
     };
   }
-  const slot = site.isTest ? localTestSlots.get(site.id) : slotMap.get(site.id);
+  // 測試據點永不進入冷卻
+  if (site.isTest) {
+    const tSlot = localTestSlots.get(site.id);
+    if (tSlot && tSlot.status === "active" && (tSlot.expiresAt || 0) > now) {
+      return {
+        status: "active",
+        cooldownLeftMs: 0,
+        expiresLeftMs: tSlot.expiresAt - now,
+        slot: tSlot,
+        isMine: true,
+        ownerLabel: tSlot.partyCode ? `[${tSlot.partyCode}]` : (tSlot.ownerName || "測試中"),
+      };
+    }
+    return { status: "idle", cooldownLeftMs: 0, expiresLeftMs: 0, slot: null, isMine: false };
+  }
+
+  const slot = slotMap.get(site.id);
   if (!slot) {
     return { status: "idle", cooldownLeftMs: 0, expiresLeftMs: 0, slot: null, isMine: false };
   }
@@ -698,25 +715,15 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
     updatedAt: now,
   };
 
-  // 本機測試據點（不寫入 Firestore，方便室內反覆測試）
+  // 本機測試據點：不寫入 Firestore、無冷卻、不消耗鑰匙
   if (site.isTest) {
-    const cur = localTestSlots.get(site.id);
-    const inCd = cur && (cur.cooldownUntil || 0) > now;
-    if (inCd) {
-      if (!useKey) {
-        return { ok: false, error: `測試據點冷卻中，可使用 ${keyMeta.icon} ${keyMeta.name}跳過或在設定頁重置。` };
-      }
-      if (ownedKeyCount <= 0) {
-        return { ok: false, error: `沒有${keyMeta.name}（請至遊戲幣商店以 ${keyMeta.price} 幣購買）。` };
-      }
-    }
     localTestSlots.set(site.id, newSlotPayload);
     deps?.onSitesUpdated?.();
     return {
       ok: true,
-      consumedKey: Boolean(inCd && useKey),
-      consumedKeyId: inCd && useKey ? keyMeta.keyId : "",
-      prevCooldownUntil: inCd ? cur.cooldownUntil : 0,
+      consumedKey: false,
+      consumedKeyId: "",
+      prevCooldownUntil: 0,
       variant,
     };
   }
@@ -785,9 +792,15 @@ export async function tryClaimSiteSlot(db, fb, site, modeId, difficulty, useKey,
   }
 }
 
-// 結束副本時釋放場地（通關 -> 普/困 2 小時、地獄 4 小時；失敗／撤退 -> 不進入冷卻）
+// 結束副本時釋放場地（測試據點直接清除、永不冷卻；真實據點通關 -> 普/困 2 小時、地獄 4 小時）
 export async function releaseSiteSlot(db, fb, site, state, cleared, prevCooldownUntil = 0, difficulty = null) {
   if (!site || site.isAirdrop) return;
+  if (site.isTest) {
+    localTestSlots.delete(site.id);
+    deps?.onSitesUpdated?.();
+    return;
+  }
+
   const now = nowMs();
   const resolvedDiff = difficulty || getSiteVariant(site, now).difficulty;
   const cdMs = getSiteCooldownMs(resolvedDiff);
@@ -806,11 +819,6 @@ export async function releaseSiteSlot(db, fb, site, state, cleared, prevCooldown
     updatedAt: now,
   };
 
-  if (site.isTest) {
-    localTestSlots.set(site.id, payload);
-    deps?.onSitesUpdated?.();
-    return;
-  }
   if (!db || !fb) return;
   try {
     await fb.setDoc(fb.doc(db, "dungeon_slots", site.id), payload, { merge: true });
@@ -852,7 +860,7 @@ export function buildDungeonMapMarkers(state, onSelectSite, now = nowMs()) {
     const st = getSiteStatus(site, state, now);
     let color = v.color;
     let strokeColor = v.strokeColor || "#ffffff";
-    let tag = "可挑戰";
+    let tag = site.isTest ? "免冷卻·測試" : "可挑戰";
 
     if (st.status === "active") {
       strokeColor = st.isMine ? SITE_COLORS.activeSelf : SITE_COLORS.active;
