@@ -241,7 +241,7 @@ input {
 }
 #smoke-fog-overlay { background: rgba(165, 178, 184, 0.94); backdrop-filter: blur(12px); }
 #flash-overlay { background: #ffffff; }
-#hurt-overlay { box-shadow: inset 0 0 80px rgba(255, 40, 60, 0.95); }
+#hurt-overlay { box-shadow: inset 0 0 80px rgba(255, 40, 60, 0.95); z-index: 16; }
 
 .scope-overlay {
   position: fixed;
@@ -293,7 +293,7 @@ input {
   top: 40%;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 12;
+  z-index: 18;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -305,11 +305,139 @@ input {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  background: rgba(6, 18, 24, 0.86);
+  background: rgba(6, 18, 24, 0.9);
   border: 1px solid rgba(46, 242, 184, 0.45);
   color: var(--text);
   white-space: nowrap;
 }
+
+/* ── 全螢幕戰術地圖層 ── */
+.map-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: #060f13;
+}
+.map-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+  background: rgba(8, 20, 26, 0.96);
+  border-bottom: 1px solid var(--border);
+  z-index: 2;
+}
+.map-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--mint);
+}
+.map-gps-info {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.map-alert-banner {
+  border: none;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(220, 38, 38, 0.92);
+  cursor: pointer;
+  font-family: inherit;
+  z-index: 2;
+}
+.tac-map {
+  flex: 1;
+  width: 100%;
+  background: #081217;
+  z-index: 1;
+}
+.map-bottombar {
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  background: rgba(8, 20, 26, 0.96);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  z-index: 2;
+}
+.map-dist-info {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #dbeee9;
+  font-variant-numeric: tabular-nums;
+}
+.map-ctrl-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+.map-ctrl-btn {
+  padding: 9px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.map-ctrl-btn.active {
+  border-color: var(--mint);
+  background: rgba(46, 242, 184, 0.2);
+  color: var(--mint);
+}
+.map-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.lg-dot.self { background: var(--mint); }
+.lg-dot.enemy { background: var(--red); }
+.lg-dot.shield { background: var(--cyan); }
+.lg-dot.med { background: #10b981; }
+.lg-dot.rocket { background: var(--orange); }
+
+.map-enemy-tip {
+  background: rgba(10, 20, 26, 0.9) !important;
+  border: 1px solid rgba(255, 77, 94, 0.65) !important;
+  color: #fff !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  padding: 2px 6px !important;
+  box-shadow: none !important;
+}
+.map-enemy-tip::before { display: none !important; }
+.leaflet-control-attribution {
+  background: rgba(5, 13, 16, 0.65) !important;
+  color: #7c9691 !important;
+  font-size: 9px !important;
+}
+.leaflet-control-attribution a { color: #9fb8b3 !important; }
 
 /* ── 火箭滾輪測距器（右側浮動） ── */
 .rocket-wheel-panel {
@@ -456,7 +584,11 @@ input {
   padding: max(8px, env(safe-area-inset-top)) 10px 0;
   pointer-events: none;
 }
-.hud-top button { pointer-events: auto; }
+.hud-top button,
+.hud-top .radar-wrap,
+.hud-top .radar-tag {
+  pointer-events: auto;
+}
 
 .status-bar {
   display: flex;
@@ -492,19 +624,22 @@ input {
   border-radius: 50%;
   overflow: hidden;
   background: rgba(4, 24, 20, 0.65);
-  border: 1.5px solid rgba(46, 242, 184, 0.45);
+  border: 1.5px solid rgba(46, 242, 184, 0.5);
+  cursor: pointer;
 }
+.radar-wrap:active { transform: scale(0.97); }
 #radar-canvas { width: 100%; height: 100%; display: block; }
 .radar-tag {
   width: 112px;
   text-align: center;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--mint);
   padding: 2px 0;
   border-radius: 6px;
-  background: rgba(6, 18, 22, 0.65);
+  background: rgba(6, 18, 22, 0.7);
+  cursor: pointer;
 }
 
 /* 純透明名字與血條（無底色、無綠框） */
@@ -561,7 +696,7 @@ input {
   gap: 7px;
 }
 .btn-row { display: flex; align-items: center; gap: 6px; }
-.util-row { gap: 10px; }
+.util-row { gap: 6px; }
 
 .pill-btn, .icon-btn {
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -584,8 +719,8 @@ input {
 .floor-ctrl {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 3px 6px;
+  gap: 6px;
+  padding: 3px 5px;
   border-radius: 999px;
   background: var(--glass);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -594,13 +729,13 @@ input {
   color: var(--cyan);
 }
 .floor-ctrl button {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: none;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -783,7 +918,7 @@ input {
 .death-overlay {
   position: fixed;
   inset: 0;
-  z-index: 15;
+  z-index: 17;
   background: rgba(20, 0, 4, 0.82);
   display: grid;
   place-items: center;
