@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v8.3 3D</title>
+  <title>GLOBAL AR HUNT v8.4 3D</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=8.3" />
+  <link rel="stylesheet" href="style.css?v=8.4" />
 </head>
 <body>
   <main id="login-screen" class="screen active">
     <div class="login-card">
       <div id="server-pill" class="server-pill">
         <span class="dot"></span>
-        <span id="server-pill-text">GLOBAL SERVER v8.3 3D · CONNECTING</span>
+        <span id="server-pill-text">GLOBAL SERVER v8.4 3D · CONNECTING</span>
       </div>
 
       <div class="logo-badge" aria-hidden="true">◎</div>
-      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.3 3D</span></h1>
+      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.4 3D</span></h1>
       <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">防作弊保護 · 雙幣商店 · 暗黑地圖 · 滾輪火箭</p>
+      <p class="brand-meta">全球組隊 · 防作弊保護 · 雙幣商店 · 暗黑地圖</p>
 
       <div id="mock-box" class="mock-box checking">
         <div class="mock-info">
@@ -33,14 +33,27 @@
       <label class="field-label" for="input-codename">輸入作戰代號 (CODENAME)</label>
       <input id="input-codename" class="text-input" type="text" maxlength="14" placeholder="例如：獵鷹-01" autocomplete="off" />
 
+      <!-- 選填組隊區塊（留空為單人出擊） -->
+      <div class="party-box">
+        <div class="party-box-head">
+          <span class="field-label ally-text">👥 組隊入隊（選填 · 留空單人）</span>
+          <span class="party-cap">上限 6 人</span>
+        </div>
+        <div class="party-grid">
+          <input id="input-party-code" class="text-input compact-input" type="text" maxlength="12" placeholder="隊號（例：A01）" autocomplete="off" />
+          <input id="input-party-pass" class="text-input compact-input" type="text" maxlength="16" placeholder="隊伍密碼" autocomplete="off" />
+        </div>
+        <div class="party-hint">同隊號＋同密碼即入隊；<b>遊戲途中不可加入或換隊</b>（須登出重進）。</div>
+      </div>
+
       <button id="btn-guest-login" type="button" class="btn-primary" disabled>快速部署至全球戰場（遊客登入）</button>
       <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
 
       <ul class="rule-list">
-        <li><b>新用戶禮：</b>首次上線送 <b>500 遊戲幣</b>（綁定帳號限領 1 次），商店每日簽到再送 100 幣。</li>
-        <li><b>安全與防作弊：</b>時速 <b>≥ 60 km/h</b> 自動進入行車鎖槍（不計違規）；異常瞬移或假定位警告鎖槍，滿 3 次強制踢出。</li>
-        <li><b>雙重防禦：</b>長壓防爆盾（300 護盾、<b>破甲 2 分鐘重置</b>、僅限手槍；1～299 可用抗彈板補 100）。</li>
-        <li><b>戰術補給：</b>點 <b>🎒 補給</b> 使用抗彈板、恢復針劑與腎上腺素 A/B/C（同時限 1 種，30s 生效 / 15s 冷卻）。</li>
+        <li><b>組隊規則：</b>全球同圖獵殺，最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃色）。</li>
+        <li><b>獎勵分配：</b>擊殺實體玩家<b>積分歸擊殺者</b>，遊戲幣依<b>當前隊伍人數平分（四捨五入）</b>。</li>
+        <li><b>新用戶與防作弊：</b>首次上線送 <b>500 遊戲幣</b>；時速 <b>≥ 60 km/h</b> 行車鎖槍（不計違規），異常瞬移滿 3 次踢出。</li>
+        <li><b>防爆盾與補給：</b>300 護盾（破甲 <b>2 分鐘</b>重置，1～299 可插抗彈板）；點 <b>🎒 補給</b> 使用針劑（同時限 1 種，30s 生效 / 15s 冷卻）。</li>
       </ul>
     </div>
   </main>
@@ -83,6 +96,7 @@
         </div>
         <div class="map-legend">
           <span><i class="lg-dot self"></i>自己</span>
+          <span><i class="lg-dot ally"></i>隊友</span>
           <span><i class="lg-dot enemy"></i>敵人</span>
           <span><i class="lg-dot shield"></i>護盾</span>
           <span><i class="lg-dot med"></i>醫療包</span>
@@ -120,6 +134,7 @@
               <span class="player-kdp">
                 殺<b id="stat-kills">0</b>·死<b id="stat-deaths">0</b>·分<b id="stat-pts">0</b>
               </span>
+              <span id="hud-party-tag" class="party-tag hidden"></span>
               <span id="hud-buff-pill" class="buff-pill hidden"></span>
             </div>
             <div class="hp-bare-row">
@@ -146,6 +161,9 @@
               <span id="hud-floor">1F</span>
               <button id="btn-floor-up" type="button">+</button>
             </div>
+            <button id="btn-party" type="button" class="icon-btn party-icon-btn" title="隊伍狀態">
+              👥<span id="party-badge" class="party-badge hidden">1</span>
+            </button>
             <button id="btn-map" type="button" class="icon-btn" title="戰術地圖">🗺️</button>
             <button id="btn-calib" type="button" class="icon-btn" title="面對面羅盤校準">🧭</button>
             <button id="btn-settings" type="button" class="icon-btn" title="設定">⚙️</button>
@@ -204,6 +222,29 @@
   </section>
 
   <div id="modal-backdrop" class="modal-backdrop hidden">
+    <!-- 唯讀隊伍清單彈窗 -->
+    <div id="modal-party" class="modal hidden">
+      <div class="modal-head">
+        <h3>👥 小隊狀態（唯讀）</h3>
+        <button type="button" class="modal-close" data-close="1">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="party-summary-card">
+          <div>
+            <div class="muted">目前隊號</div>
+            <div class="party-code-title"><b id="party-modal-code">單人作戰</b> <span id="party-modal-count" class="party-count-chip">1 / 6 人</span></div>
+          </div>
+          <button id="btn-copy-party" type="button" class="btn-mini ally hidden">📋 複製邀請</button>
+        </div>
+        <div class="muted center-note">遊戲途中不可加入或換隊；若要變更小隊請至「⚙️ 設定」登出重進。</div>
+        <div id="party-member-list" class="party-member-list"></div>
+        <div class="party-rule-foot">
+          <div>• 隊友槍枝與火箭傷害<b>免傷</b>，閃光彈仍會致盲</div>
+          <div>• 擊殺積分歸擊殺者，遊戲幣依在線隊員人數<b>平分（四捨五入）</b></div>
+        </div>
+      </div>
+    </div>
+
     <div id="modal-armory" class="modal hidden">
       <div class="modal-head">
         <h3>🔫 軍械庫與槍聲試聽</h3>
@@ -241,11 +282,11 @@
         </div>
 
         <div id="shop-panel-pts" class="shop-panel hidden">
-          <div class="shop-balance">目前積分：🏆 <b id="shop-pts">0</b> 點（擊殺真人 +1 分 / +30 幣）</div>
+          <div class="shop-balance">目前積分：🏆 <b id="shop-pts">0</b> 點（擊殺真人 +1 分 / 30 幣平分）</div>
           <div class="shop-item">
             <div class="shop-item-info">
               <b>🚀 火箭彈</b>（持有：<span id="shop-rockets">0</span>）
-              <div class="muted">射距 0～300m 滾輪調整 · 15m 內傷害 35～90（會誤傷自己）</div>
+              <div class="muted">射距 0～300m 滾輪調整 · 15m 內傷害 35～90（隊友免傷，會誤傷自己）</div>
             </div>
             <button id="btn-buy-rocket" type="button" class="btn-mini accent">10 分</button>
           </div>
