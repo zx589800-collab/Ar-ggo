@@ -7,7 +7,9 @@
   --cyan: #38bdf8;
   --red: #ff4d5e;
   --amber: #f59e0b;
+  --gold: #fbbf24;
   --orange: #fb923c;
+  --blue: #60a5fa;
   --text: #e8f5f2;
   --muted: #8ea8a3;
 }
@@ -174,7 +176,7 @@ input {
   color: #032119;
   background: linear-gradient(90deg, #2ef2b8, #38bdf8);
 }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary:disabled, .btn-secondary:disabled, .btn-mini:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-secondary {
   padding: 12px 16px;
   font-size: 13px;
@@ -199,6 +201,8 @@ input {
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 .btn-mini.accent { color: #032119; background: var(--mint); border: none; }
+.btn-mini.gold { color: #241602; background: linear-gradient(90deg, #fde047, #f59e0b); border: none; }
+.btn-mini.cant-afford { opacity: 0.45; }
 
 .rule-list {
   margin: 2px 0 0;
@@ -274,7 +278,7 @@ input {
 
 .shield-banner {
   position: fixed;
-  top: 48px;
+  top: 174px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 9;
@@ -290,7 +294,7 @@ input {
 
 .toast-box {
   position: fixed;
-  top: 40%;
+  top: 38%;
   left: 50%;
   transform: translateX(-50%);
   z-index: 18;
@@ -577,11 +581,11 @@ input {
 }
 .rw-item.danger.selected { color: #ff6b7a; }
 
-/* ── 頂部 HUD ── */
+/* ── 頂部 HUD（v8.2 置頂雷達＋縮短狀態列） ── */
 .hud-top {
   position: relative;
   z-index: 6;
-  padding: max(8px, env(safe-area-inset-top)) 10px 0;
+  padding: max(6px, env(safe-area-inset-top)) 10px 0;
   pointer-events: none;
 }
 .hud-top button,
@@ -590,21 +594,7 @@ input {
   pointer-events: auto;
 }
 
-.status-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 12px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 700;
-  background: var(--glass);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-.mono-green { color: var(--mint); font-variant-numeric: tabular-nums; }
-
 .hud-upper-row {
-  margin-top: 8px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -612,15 +602,18 @@ input {
 }
 
 .top-left-col {
+  width: 104px;
+  flex: 0 0 104px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 3px;
+  overflow: visible;
 }
 
 .radar-wrap {
-  width: 112px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   border-radius: 50%;
   overflow: hidden;
   background: rgba(4, 24, 20, 0.65);
@@ -630,54 +623,82 @@ input {
 .radar-wrap:active { transform: scale(0.97); }
 #radar-canvas { width: 100%; height: 100%; display: block; }
 .radar-tag {
-  width: 112px;
+  width: 104px;
   text-align: center;
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--mint);
-  padding: 2px 0;
+  padding: 1.5px 0;
   border-radius: 6px;
-  background: rgba(6, 18, 22, 0.7);
+  background: rgba(6, 18, 22, 0.72);
   cursor: pointer;
 }
 
-/* 純透明名字與血條（無底色、無綠框） */
+/* 緊湊透明名字與血條（含同行迷你藥劑膠囊，不顯示遊戲幣） */
 .player-bare {
-  margin-top: 2px;
-  min-width: 162px;
-  padding: 2px 0;
+  margin-top: 1px;
+  min-width: 152px;
+  padding: 0;
   background: transparent;
   border: none;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9);
 }
 .player-bare-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-wrap: nowrap;
   white-space: nowrap;
 }
-.player-name { font-size: 13px; font-weight: 800; color: #ffffff; }
-.player-kdp { font-size: 11px; color: #dbeee9; }
-.player-kdp b { color: var(--mint); }
+.player-name { font-size: 11.5px; font-weight: 800; color: #ffffff; }
+.player-kdp { font-size: 10px; color: #dbeee9; letter-spacing: 0.01em; }
+.player-kdp b { color: var(--mint); margin: 0 1px; }
+
+.buff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(8, 18, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+.buff-pill .bp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.buff-pill.red { border-color: rgba(255, 77, 94, 0.9); box-shadow: 0 0 8px rgba(255, 77, 94, 0.45); }
+.buff-pill.red .bp-dot { background: var(--red); }
+.buff-pill.yellow { border-color: rgba(250, 204, 21, 0.9); box-shadow: 0 0 8px rgba(250, 204, 21, 0.45); }
+.buff-pill.yellow .bp-dot { background: #facc15; }
+.buff-pill.blue { border-color: rgba(96, 165, 250, 0.9); box-shadow: 0 0 8px rgba(96, 165, 250, 0.45); }
+.buff-pill.blue .bp-dot { background: var(--blue); }
 
 .hp-bare-row {
-  margin-top: 3px;
+  margin-top: 2px;
+  width: 148px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 .hp-num {
-  min-width: 28px;
-  font-size: 13px;
+  min-width: 24px;
+  font-size: 11px;
   font-weight: 800;
   color: var(--mint);
   font-variant-numeric: tabular-nums;
 }
 .hp-track {
   flex: 1;
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.55);
   overflow: hidden;
@@ -690,13 +711,34 @@ input {
 }
 
 .top-right-col {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 7px;
+  gap: 6px;
 }
-.btn-row { display: flex; align-items: center; gap: 6px; }
-.util-row { gap: 6px; }
+
+/* 縮短版單行狀態膠囊（與雷達頂部同高） */
+.status-bar.compact {
+  display: inline-flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 100%;
+  background: var(--glass);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-variant-numeric: tabular-nums;
+}
+.mono-green { color: var(--mint); font-variant-numeric: tabular-nums; }
+
+.btn-row { display: flex; align-items: center; gap: 5px; }
+.util-row { gap: 5px; }
 
 .pill-btn, .icon-btn {
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -706,36 +748,36 @@ input {
   cursor: pointer;
   font-family: inherit;
 }
-.pill-btn { padding: 7px 10px; border-radius: 999px; font-size: 11px; }
+.pill-btn { padding: 6px 9px; border-radius: 999px; font-size: 11px; }
 .icon-btn {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .floor-ctrl {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 5px;
+  gap: 5px;
+  padding: 2px 4px;
   border-radius: 999px;
   background: var(--glass);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--cyan);
 }
 .floor-ctrl button {
-  width: 24px;
-  height: 24px;
+  width: 23px;
+  height: 23px;
   border-radius: 50%;
   border: none;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -744,40 +786,120 @@ input {
 .hud-bottom {
   position: relative;
   z-index: 6;
-  padding: 0 10px max(12px, env(safe-area-inset-bottom));
+  padding: 0 10px max(10px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pickup-btn {
   align-self: center;
-  padding: 11px 22px;
+  padding: 9px 18px;
   border-radius: 999px;
   border: 1px solid #6ee7b7;
   background: linear-gradient(90deg, rgba(16, 185, 129, 0.92), rgba(13, 148, 136, 0.92));
   color: #fff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   cursor: pointer;
   box-shadow: 0 6px 20px rgba(16, 185, 129, 0.45);
 }
 
-/* 固定 5 格槍械列 */
+/* 可收合戰術補給快捷列 */
+.supply-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.supply-toggle {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(8, 20, 26, 0.78);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+.supply-toggle.open {
+  border-color: var(--mint);
+  color: var(--mint);
+  background: rgba(10, 32, 34, 0.88);
+}
+
+.supply-strip {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.sp-slot {
+  position: relative;
+  padding: 6px 2px 5px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 20, 26, 0.84);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.sp-slot:active { transform: scale(0.96); }
+.sp-slot.empty { opacity: 0.42; }
+.sp-slot.on-cd { opacity: 0.5; filter: saturate(0.5); }
+.sp-slot.buff-active.dot-red {
+  border-color: var(--red);
+  background: rgba(255, 77, 94, 0.22);
+  box-shadow: 0 0 12px rgba(255, 77, 94, 0.5);
+}
+.sp-slot.buff-active.dot-yellow {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.2);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+}
+.sp-slot.buff-active.dot-blue {
+  border-color: var(--blue);
+  background: rgba(96, 165, 250, 0.22);
+  box-shadow: 0 0 12px rgba(96, 165, 250, 0.45);
+}
+.sp-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.sp-dot.cyan { background: var(--cyan); }
+.sp-dot.green { background: #34d399; }
+.sp-dot.red { background: var(--red); }
+.sp-dot.yellow { background: #facc15; }
+.sp-dot.blue { background: var(--blue); }
+.sp-name { font-size: 10.5px; font-weight: 800; line-height: 1.15; }
+.sp-sub { font-size: 8.5px; color: #cbd5e1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 壓扁版固定 5 格槍械列（X 軸不變、Y 軸縮小，僅顯示槍名與射程） */
 .weapon-strip {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
 .wp-slot {
-  padding: 6px 2px;
-  border-radius: 10px;
+  padding: 4px 2px;
+  min-height: 35px;
+  border-radius: 9px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: rgba(8, 20, 26, 0.78);
   color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 1px;
   cursor: pointer;
   font-family: inherit;
@@ -788,10 +910,9 @@ input {
   box-shadow: 0 0 10px rgba(46, 242, 184, 0.35);
 }
 .wp-slot.locked { opacity: 0.35; }
-.wp-name { font-size: 11px; font-weight: 800; }
-.wp-ammo { font-size: 10px; font-variant-numeric: tabular-nums; color: #dbeee9; }
-.wp-ammo.empty { color: var(--red); font-weight: 800; }
-.wp-range { font-size: 9px; color: var(--muted); }
+.wp-name { font-size: 11px; font-weight: 800; line-height: 1.1; }
+.wp-range { font-size: 9px; color: var(--muted); line-height: 1.05; }
+.wp-slot.active .wp-range { color: #b7f7e3; }
 
 /* 三欄操作列 */
 .controls-grid {
@@ -947,7 +1068,7 @@ input {
 .modal {
   width: 100%;
   max-width: 400px;
-  max-height: 84vh;
+  max-height: 85vh;
   display: flex;
   flex-direction: column;
   border-radius: 18px;
@@ -980,6 +1101,59 @@ input {
   gap: 10px;
   font-size: 12px;
 }
+
+/* 雙頁籤商店 */
+.shop-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px 14px 0;
+}
+.shop-tab {
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+.shop-tab.active {
+  color: #032119;
+  background: var(--mint);
+  border-color: var(--mint);
+}
+#tab-shop-coins.active {
+  color: #241602;
+  background: linear-gradient(90deg, #fde047, #f59e0b);
+  border-color: #fbbf24;
+}
+.shop-panel, .shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.coin-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+.coin-balance {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.coin-num { color: var(--gold); font-weight: 800; }
+.center-note { text-align: center; margin: -2px 0 2px; }
+.shop-item-info { flex: 1; min-width: 0; }
 
 .sound-style-bar {
   display: flex;
