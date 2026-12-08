@@ -58,11 +58,12 @@ input { user-select: text; -webkit-user-select: text; }
 .party-hint { font-size: 10.5px; color: #b7d2db; line-height: 1.35; }
 .party-hint b { color: #e0f2fe; }
 
-.btn-primary, .btn-secondary, .btn-danger, .btn-gold, .btn-hell, .btn-mini { border: none; border-radius: 12px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.btn-primary, .btn-secondary, .btn-danger, .btn-gold, .btn-hell, .btn-ally, .btn-mini { border: none; border-radius: 12px; font-weight: 700; cursor: pointer; font-family: inherit; }
 .btn-primary { padding: 13px 16px; font-size: 14px; color: #032119; background: linear-gradient(90deg, #2ef2b8, #38bdf8); }
 .btn-gold { padding: 12px 16px; font-size: 13.5px; color: #241602; background: linear-gradient(90deg, #fde047, #f59e0b); box-shadow: 0 4px 16px rgba(245, 158, 11, 0.35); }
 .btn-hell { padding: 12px 16px; font-size: 13.5px; color: #fef08a; background: linear-gradient(90deg, #9f1239, #be123c); border: 1.5px solid #fbbf24; box-shadow: 0 4px 18px rgba(159, 18, 57, 0.55); }
-.btn-primary:disabled, .btn-secondary:disabled, .btn-gold:disabled, .btn-hell:disabled, .btn-mini:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-ally { padding: 12px 16px; font-size: 13.5px; color: #031c2c; background: linear-gradient(90deg, #7dd3fc, #38bdf8); box-shadow: 0 4px 18px rgba(56, 189, 248, 0.45); }
+.btn-primary:disabled, .btn-secondary:disabled, .btn-gold:disabled, .btn-hell:disabled, .btn-ally:disabled, .btn-mini:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-secondary { padding: 11px 16px; font-size: 13px; color: var(--text); background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); }
 .btn-danger { width: 100%; padding: 11px; font-size: 13px; color: #fff; background: rgba(255, 77, 94, 0.28); border: 1px solid rgba(255, 77, 94, 0.6); }
 .btn-mini { flex-shrink: 0; padding: 7px 10px; font-size: 11px; color: var(--text); background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.2); }
@@ -116,6 +117,12 @@ input { user-select: text; -webkit-user-select: text; }
   from { transform: translateX(-50%) scale(1); }
   to { transform: translateX(-50%) scale(1.04); }
 }
+
+/* 副本倒地觀戰列（不遮擋 AR 中央視野） */
+.dg-spectate-bar { position: fixed; bottom: calc(202px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 11; width: min(92vw, 370px); padding: 9px 11px; border-radius: 14px; background: rgba(7, 20, 30, 0.92); border: 1.5px solid rgba(56, 189, 248, 0.78); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65); display: flex; flex-direction: column; align-items: center; gap: 7px; backdrop-filter: blur(8px); }
+.dg-spec-text { font-size: 11.5px; font-weight: 800; color: #e0f2fe; text-align: center; line-height: 1.35; }
+.dg-spec-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.dg-spec-actions .btn-mini { width: 100%; padding: 8px 6px; font-size: 11.5px; text-align: center; }
 
 .toast-box { position: fixed; top: 38%; left: 50%; transform: translateX(-50%); z-index: 18; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .toast-item { padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(6, 18, 24, 0.9); border: 1px solid rgba(46, 242, 184, 0.45); color: var(--text); white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
@@ -229,8 +236,9 @@ input { user-select: text; -webkit-user-select: text; }
 .pickup-btn, .dungeon-near-btn, .airdrop-loot-btn { align-self: center; padding: 9px 18px; border-radius: 999px; color: #fff; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; max-width: 94vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pickup-btn { border: 1px solid #6ee7b7; background: linear-gradient(90deg, rgba(16, 185, 129, 0.92), rgba(13, 148, 136, 0.92)); box-shadow: 0 6px 20px rgba(16, 185, 129, 0.45); }
 
-/* 靠近據點快捷鈕（5 色公園 + 空投） */
+/* 靠近據點快捷鈕（5 色公園 + 共鬥加入 + 空投） */
 .dungeon-near-btn { border: 1px solid #d8b4fe; background: linear-gradient(90deg, rgba(126, 34, 206, 0.92), rgba(168, 85, 247, 0.92)); box-shadow: 0 6px 20px rgba(168, 85, 247, 0.45); }
+.dungeon-near-btn.is-join { border: 1.5px solid #bae6fd; color: #031c2c; background: linear-gradient(90deg, #7dd3fc, #38bdf8); box-shadow: 0 0 22px rgba(56, 189, 248, 0.65); }
 .dungeon-near-btn.v-tower_normal { border-color: #c7d2fe; background: linear-gradient(90deg, rgba(67, 56, 202, 0.94), rgba(129, 140, 248, 0.94)); box-shadow: 0 6px 20px rgba(129, 140, 248, 0.45); }
 .dungeon-near-btn.v-tower_hard { border-color: #e9d5ff; background: linear-gradient(90deg, rgba(126, 34, 206, 0.94), rgba(168, 85, 247, 0.94)); box-shadow: 0 6px 20px rgba(168, 85, 247, 0.45); }
 .dungeon-near-btn.v-boss_normal { border-color: #fbcfe8; background: linear-gradient(90deg, rgba(190, 24, 93, 0.94), rgba(236, 72, 153, 0.94)); box-shadow: 0 6px 20px rgba(236, 72, 153, 0.45); }
@@ -296,13 +304,19 @@ input { user-select: text; -webkit-user-select: text; }
 .rb-fire { font-size: 18px; font-weight: 900; letter-spacing: 0.04em; }
 .rb-sub { font-size: 9px; opacity: 0.9; }
 
-/* ── 陣亡與獎勵廣告播放層 ── */
+/* ── 陣亡、副本全隊覆滅 5 秒搶救與獎勵廣告播放層 ── */
 .death-overlay { position: fixed; inset: 0; z-index: 17; background: rgba(20, 0, 4, 0.82); display: grid; place-items: center; padding: 20px; }
 .death-card { width: 100%; max-width: 340px; padding: 22px 18px; border-radius: 18px; text-align: center; background: #14090c; border: 1px solid rgba(255, 77, 94, 0.55); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7); }
 .death-card h2 { margin: 0 0 8px; color: #ff8592; }
 .death-actions { margin-top: 12px; display: flex; flex-direction: column; gap: 9px; }
 .death-actions button { width: 100%; }
 .death-note { margin-top: 10px; font-size: 10.5px; line-height: 1.45; color: #fca5a5; }
+
+.dg-wipe-card { border: 1.5px solid rgba(251, 191, 36, 0.85); background: #170a0f; box-shadow: 0 0 36px rgba(220, 38, 38, 0.55); }
+.dg-wipe-card.is-paused { border-color: rgba(56, 189, 248, 0.9); box-shadow: 0 0 32px rgba(56, 189, 248, 0.4); }
+.dg-wipe-card.is-paused h2 { color: #7dd3fc; }
+.wipe-sec { font-size: 26px; font-weight: 900; color: #fde047; font-variant-numeric: tabular-nums; margin: 0 3px; }
+.dg-wipe-card.is-paused .wipe-sec { color: #7dd3fc; }
 
 .ad-overlay { position: fixed; inset: 0; z-index: 25; background: radial-gradient(circle at 50% 25%, #11262e 0%, #04090c 72%); display: flex; flex-direction: column; justify-content: space-between; color: var(--text); }
 .ad-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: max(12px, env(safe-area-inset-top)) 14px 10px; background: rgba(6, 14, 18, 0.94); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
@@ -352,6 +366,7 @@ input { user-select: text; -webkit-user-select: text; }
 .dg-site-status { margin-top: 2px; font-size: 11.5px; font-weight: 800; color: var(--mint); }
 .dg-site-status.is-cooldown { color: var(--gold); }
 .dg-site-status.is-active { color: #ff8592; }
+.dg-site-status.is-joinable { color: #7dd3fc; }
 
 .dg-opt-block { display: flex; flex-direction: column; gap: 5px; }
 .dg-opt-label { font-size: 11px; font-weight: 800; color: var(--muted); }
