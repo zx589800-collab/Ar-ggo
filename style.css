@@ -24,9 +24,10 @@ input { user-select: text; -webkit-user-select: text; }
 .screen { position: fixed; inset: 0; display: none; }
 .screen.active { display: flex; }
 
-/* ── 登入畫面 ── */
-#login-screen { align-items: center; justify-content: center; padding: 14px; overflow-y: auto; background: radial-gradient(circle at 50% 15%, #0d2b2e 0%, #050d10 68%); }
-.login-card { width: 100%; max-width: 410px; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 18px 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65); margin: auto 0; }
+/* ── 登入畫面與首頁圖鑑／頁尾 ── */
+#login-screen { align-items: flex-start; justify-content: center; padding: 16px 14px 36px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; background: radial-gradient(circle at 50% 8%, #0d2b2e 0%, #050d10 68%); }
+.login-stack { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; margin: 0 auto; }
+.login-card { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 18px 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65); }
 .server-pill { align-self: center; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 11px; letter-spacing: 0.08em; font-weight: 700; color: var(--mint); background: rgba(46, 242, 184, 0.1); border: 1px solid rgba(46, 242, 184, 0.35); }
 .server-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
 .server-pill.online .dot { background: var(--mint); box-shadow: 0 0 8px var(--mint); }
@@ -73,6 +74,22 @@ input { user-select: text; -webkit-user-select: text; }
 .btn-mini.cant-afford { opacity: 0.45; }
 .rule-list { margin: 2px 0 0; padding-left: 16px; font-size: 10.5px; line-height: 1.48; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
 .rule-list b { color: var(--text); }
+
+/* 首頁戰術指南與頁尾 */
+.landing-guide { padding: 16px; border-radius: 20px; background: rgba(9, 21, 26, 0.86); border: 1px solid rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; gap: 8px; }
+.landing-guide h2 { margin: 0; font-size: 15px; color: var(--mint); }
+.landing-guide h3 { margin: 6px 0 2px; font-size: 13px; color: var(--cyan); }
+.landing-guide p { margin: 0; font-size: 12px; line-height: 1.62; color: #cbd5e1; }
+.guide-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 2px; }
+.guide-item { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 3px; }
+.guide-item b { font-size: 12px; color: #f1f5f9; }
+.guide-item span { font-size: 11px; line-height: 1.5; color: var(--muted); }
+.guide-item strong { color: #e2e8f0; }
+.landing-footer { padding: 12px 14px; border-radius: 16px; background: rgba(9, 21, 26, 0.78); border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.footer-links { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.footer-links a { color: var(--mint); font-weight: 700; text-decoration: none; }
+.footer-links a:hover { text-decoration: underline; }
+.footer-copy { font-size: 10.5px; color: var(--muted); }
 
 /* ── 遊戲主畫面 ── */
 #game-screen { flex-direction: column; justify-content: space-between; background: #000; }
