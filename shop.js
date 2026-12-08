@@ -7,6 +7,7 @@ export const DAILY_SIGNIN_COIN = 100;
 export const MEDKIT_COIN_REWARD = 10;
 export const MEDKIT_COIN_DAILY_MAX = 10;
 export const HELL_KEY_DAILY_MAX = 2;
+export const AD_REVIVE_DAILY_MAX = 3;
 export const KILL_COIN_REWARD = 30;
 export const ADRENALINE_DURATION_MS = 30 * 1000;
 export const ADRENALINE_COOLDOWN_MS = 15 * 1000;
@@ -56,10 +57,17 @@ export function normalizeInv(raw) {
 export function ensureDailyReset(state) {
   const today = getTodayKey();
   if (!state.daily || state.daily.date !== today) {
-    state.daily = { date: today, signedIn: false, medCoinCount: 0, hellKeyBought: 0 };
+    state.daily = {
+      date: today,
+      signedIn: false,
+      medCoinCount: 0,
+      hellKeyBought: 0,
+      adReviveCount: 0,
+    };
   } else {
     if (typeof state.daily.medCoinCount !== "number") state.daily.medCoinCount = 0;
     if (typeof state.daily.hellKeyBought !== "number") state.daily.hellKeyBought = 0;
+    if (typeof state.daily.adReviveCount !== "number") state.daily.adReviveCount = 0;
   }
   return state.daily;
 }
