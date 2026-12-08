@@ -1,284 +1,246 @@
 // ==========================================================
-// GLOBAL AR HUNT v8.3 3D - 獨立防作弊模組 (anticheat.js)
-// 行車模式(≥60km/h鎖槍) + 防飛人(>180km/h) + 伺服器時間校正 + 受擊驗算
+// GLOBAL AR HUNT v8.6 3D - 防作弊、行車鎖槍與封包驗證模組 (anticheat.js)
+// 支援：伺服器時間校正 + 行車 ≥60 km/h 鎖槍 + 瞬移/模擬定位偵測
+//      + PvP 與 v8.6 組隊共鬥副本封包防偽驗證
 // ==========================================================
 
-export const DRIVE_LOCK_KMH = 60;
-export const DRIVE_UNLOCK_KMH = 50;
-export const TELEPORT_KMH = 180;
-export const MAX_VALID_ACC_M = 30;
-export const TELEPORT_MAX_ACC_M = 25;
-export const TELEPORT_MIN_DIST_M = 60;
-export const EXEMPT_MS = 5000;
-export const TELEPORT_STREAK_NEEDED = 2;
-export const STATIC_STREAK_NEEDED = 6;
-export const DRIVE_UNLOCK_HOLD_MS = 2500;
-export const WARN_LOCK_MS = 20000;
-export const MAX_STRIKES = 3;
-export const MAX_SINGLE_HIT_DMG = 350;
-export const MAX_ROCKET_HIT_DMG = 95;
-export const MAX_DPS_PER_SEC = 420;
-export const RANGE_TOLERANCE_M = 80;
+const DRIVE_LOCK_KMH = 60;          // 觸發行車鎖槍門檻
+const DRIVE_UNLOCK_KMH = 42;        // 解除行車鎖槍門檻（防跳動遲滯）
+const DRIVE_HOLD_MS = 4500;         // 觸發後最少維持 4.5 秒
+const TELEPORT_KMH = 190;           // 異常高速瞬移判定門檻
+const TELEPORT_MIN_DIST_M = 80;     // 瞬移判定最短距離
+const GPS_EXEMPT_MS = 6500;         // 切回前景後的 GPS 免檢視窗
+const MAX_STRIKES = 3;              // 累計違規次數上限
+const CHEAT_LOCK_MS = 20 * 1000;    // 單次違規暫時鎖槍 20 秒
+const HIT_FRESH_MS = 25 * 1000;     // 收件匣事件有效時間窗
+
+// v8.6 組隊共鬥專用事件白名單（須通過同隊 partyKey 驗證）
+export const COOP_EVENTS = new Set([
+  "__DG_JOIN__",
+  "__DG_LEAVE__",
+  "__DG_STATE__",
+  "__MOB_HIT__",
+  "__MOB_STUN__",
+  "__MOB_ATK__",
+]);
 
 let deps = null;
 let timeOffsetMs = 0;
 let timeCalibrated = false;
 
+let lastGps = null;
 let exemptUntil = 0;
-let prevSample = null; // { lat, lng, acc, ts, posTs }
-let teleportStreak = 0;
-let staticStreak = 0;
-let isDriving = false;
-let slowSince = 0;
-let lastSpeedKmh = 0;
-
-let sessionStrikes = 0;
+let currentSpeedKmh = 0;
+let driveLockUntil = 0;
 let cheatLockUntil = 0;
-let lastStrikeReason = "";
+let strikes = 0;
 let droppedHits = 0;
-const incomingHistory = new Map(); // fromUid -> [{ ts, dmg }]
 
 export function initAntiCheat(options) {
-  deps = options;
+  deps = options || null;
   resetAntiCheatSession();
 }
 
 export function resetAntiCheatSession() {
-  exemptUntil = serverNow() + EXEMPT_MS;
-  prevSample = null;
-  teleportStreak = 0;
-  staticStreak = 0;
-  isDriving = false;
-  slowSince = 0;
-  lastSpeedKmh = 0;
-  sessionStrikes = 0;
+  lastGps = null;
+  exemptUntil = Date.now() + GPS_EXEMPT_MS;
+  currentSpeedKmh = 0;
+  driveLockUntil = 0;
   cheatLockUntil = 0;
-  lastStrikeReason = "";
+  strikes = 0;
   droppedHits = 0;
-  incomingHistory.clear();
 }
 
-export function grantGpsExemption(ms = EXEMPT_MS) {
-  exemptUntil = Math.max(exemptUntil, serverNow() + ms);
-  prevSample = null;
-  teleportStreak = 0;
-  staticStreak = 0;
+export function grantGpsExemption(ms = GPS_EXEMPT_MS) {
+  exemptUntil = Math.max(exemptUntil, Date.now() + ms);
+  lastGps = null;
 }
 
 export function serverNow() {
   return Date.now() + timeOffsetMs;
 }
 
-export function isTimeCalibrated() {
-  return timeCalibrated;
-}
-
-// 登入 syncSelf(true) 寫入 serverClock 後呼叫，僅多 1 次讀取
 export async function calibrateServerTime(db, fb, uid) {
-  if (!db || !fb || !uid) return;
+  if (!db || !fb || !uid) return false;
   try {
-    const ref = fb.doc(db, "players", uid);
-    const snap = typeof fb.getDocFromServer === "function"
-      ? await fb.getDocFromServer(ref)
-      : await fb.getDoc(ref);
-    if (!snap.exists()) return;
+    const snap = await fb.getDoc(fb.doc(db, "players", uid));
+    if (!snap.exists()) return false;
     const sc = snap.data()?.serverClock;
-    if (sc && typeof sc.toMillis === "function") {
-      const diff = sc.toMillis() - Date.now();
-      timeOffsetMs = Math.abs(diff) < 3000 ? 0 : diff;
+    const serverMs = typeof sc?.toMillis === "function"
+      ? sc.toMillis()
+      : (typeof sc?.seconds === "number" ? sc.seconds * 1000 : null);
+    if (typeof serverMs === "number" && Number.isFinite(serverMs)) {
+      timeOffsetMs = serverMs - Date.now();
       timeCalibrated = true;
-      if (Math.abs(diff) > 120000) {
-        deps?.showToast?.("🕒 偵測到裝置時間偏差，已自動校正為伺服器時間", 2400);
-      }
+      return true;
     }
   } catch (_) {}
-}
-
-function triggerStrike(reason) {
-  const now = serverNow();
-  sessionStrikes += 1;
-  lastStrikeReason = reason;
-  cheatLockUntil = Math.max(cheatLockUntil, now + WARN_LOCK_MS);
-
-  const st = deps?.getState?.();
-  if (st) {
-    st.cheatFlags = (st.cheatFlags || 0) + 1;
-    st.firing = false;
-  }
-  deps?.onStrike?.({ strikes: sessionStrikes, max: MAX_STRIKES, reason });
-
-  if (sessionStrikes >= MAX_STRIKES) {
-    deps?.onKick?.(`防作弊系統強制登出：${reason}（違規 ${sessionStrikes}/${MAX_STRIKES}）`);
-  } else {
-    deps?.showToast?.(`⛔ 警告 (${sessionStrikes}/${MAX_STRIKES})：${reason}，鎖槍 ${Math.round(WARN_LOCK_MS / 1000)}s`, 2800);
-  }
+  return false;
 }
 
 export function evaluateGpsSample(pos) {
-  const now = serverNow();
-  const { latitude: lat, longitude: lng, accuracy: acc, speed } = pos.coords;
-  const posTs = pos.timestamp || 0;
+  const coords = pos?.coords;
+  if (!coords) return { accept: false };
 
+  const lat = coords.latitude;
+  const lng = coords.longitude;
+  const acc = Number(coords.accuracy ?? 999);
+  const now = Date.now();
+
+  // 1) 模擬定位常見特徵：accuracy === 0
   if (acc === 0) {
-    triggerStrike("異常定位 (accuracy=0)");
-    return { accept: false, driving: isDriving, speedKmh: lastSpeedKmh };
+    registerStrike("偵測到異常定位訊號 (accuracy=0)");
+    return { accept: false };
   }
 
-  // 登入／切回前景豁免期：只更新基準點，不判超速
-  if (now < exemptUntil) {
-    if (acc <= 80) prevSample = { lat, lng, acc, ts: now, posTs };
-    return { accept: true, driving: isDriving, speedKmh: 0 };
-  }
+  // 2) 原生速度感測（若有提供且精度佳）
+  const rawSpeedMs = typeof coords.speed === "number" && coords.speed >= 0 ? coords.speed : null;
+  let speedKmh = rawSpeedMs !== null && acc <= 35 ? rawSpeedMs * 3.6 : null;
 
-  // 高誤差樣本（隧道／室內漂移）略過速度與飛人檢查
-  if (acc > MAX_VALID_ACC_M) {
-    return { accept: true, driving: isDriving, speedKmh: lastSpeedKmh };
-  }
+  // 3) 兩點位移除以時間差計算瞬時速度
+  if (lastGps && deps?.distMeters) {
+    const dt = (now - lastGps.ts) / 1000;
+    if (dt >= 0.45) {
+      const dm = deps.distMeters(lastGps.lat, lastGps.lng, lat, lng);
+      const calcKmh = (dm / dt) * 3.6;
 
-  if (!prevSample) {
-    prevSample = { lat, lng, acc, ts: now, posTs };
-    return { accept: true, driving: isDriving, speedKmh: 0 };
-  }
-
-  const dt = (now - prevSample.ts) / 1000;
-  if (dt < 0.4) {
-    return { accept: true, driving: isDriving, speedKmh: lastSpeedKmh };
-  }
-
-  // 1) 假定位零抖動偵測（timestamp 前進但經緯度完全不動 + 整數高精度）
-  if (
-    posTs && prevSample.posTs && posTs > prevSample.posTs + 800 &&
-    lat === prevSample.lat && lng === prevSample.lng &&
-    Number.isInteger(acc) && acc <= 10
-  ) {
-    staticStreak += 1;
-    if (staticStreak >= STATIC_STREAK_NEEDED) {
-      staticStreak = 0;
-      triggerStrike("疑似模擬定位（座標零抖動）");
-    }
-  } else if (lat !== prevSample.lat || lng !== prevSample.lng || !Number.isInteger(acc)) {
-    staticStreak = 0;
-  }
-
-  // 2) 位移與速度計算
-  const dm = deps.distMeters(prevSample.lat, prevSample.lng, lat, lng);
-  const calcKmh = (dm / dt) * 3.6;
-  const nativeKmh = (typeof speed === "number" && !Number.isNaN(speed) && speed >= 0)
-    ? speed * 3.6
-    : null;
-
-  // 3) 疑似 GPS 飛人瞬移（> 180 km/h、高精度、至少跳 60m、連續 2 次）
-  if (acc <= TELEPORT_MAX_ACC_M && dm >= TELEPORT_MIN_DIST_M && calcKmh > TELEPORT_KMH) {
-    teleportStreak += 1;
-    lastSpeedKmh = calcKmh;
-    if (teleportStreak >= TELEPORT_STREAK_NEEDED) {
-      teleportStreak = 0;
-      prevSample = { lat, lng, acc, ts: now, posTs };
-      triggerStrike(`異常高速瞬移 (${Math.round(calcKmh)} km/h)`);
-    }
-    return { accept: false, driving: isDriving, speedKmh: calcKmh };
-  }
-  teleportStreak = 0;
-
-  // 4) 行車模式判定（≥ 60 km/h 鎖槍、不記違規；≤ 50 km/h 維持 2.5s 解鎖）
-  let measuredKmh = 0;
-  if (nativeKmh !== null && nativeKmh > 0.5) {
-    measuredKmh = nativeKmh;
-  } else if (dm >= 15) {
-    measuredKmh = calcKmh;
-  }
-  lastSpeedKmh = lastSpeedKmh * 0.35 + measuredKmh * 0.65;
-
-  if (!isDriving && measuredKmh >= DRIVE_LOCK_KMH) {
-    isDriving = true;
-    slowSince = 0;
-    const st = deps?.getState?.();
-    if (st) st.firing = false;
-    deps?.showToast?.(`🚗 移動過快 (${Math.round(measuredKmh)} km/h)，已鎖定開火與撿包`, 2200);
-  } else if (isDriving) {
-    if (measuredKmh <= DRIVE_UNLOCK_KMH) {
-      if (!slowSince) slowSince = now;
-      if (now - slowSince >= DRIVE_UNLOCK_HOLD_MS) {
-        isDriving = false;
-        slowSince = 0;
-        deps?.showToast?.("✅ 速度已降至安全範圍，解除行車鎖定", 1600);
+      // 異常瞬移檢測（避開剛切回前景的免檢視窗與低精度漂移）
+      if (now >= exemptUntil && acc <= 25 && lastGps.acc <= 30 && dm >= TELEPORT_MIN_DIST_M && calcKmh > TELEPORT_KMH) {
+        registerStrike(`偵測到異常高速瞬移 (${Math.round(calcKmh)} km/h)`);
+        lastGps = { lat, lng, acc, ts: now };
+        return { accept: false };
       }
-    } else {
-      slowSince = 0;
+
+      if (speedKmh === null && acc <= 40 && dm >= 5) {
+        speedKmh = calcKmh;
+      }
     }
   }
 
-  prevSample = { lat, lng, acc, ts: now, posTs };
-  return { accept: true, driving: isDriving, speedKmh: lastSpeedKmh };
+  lastGps = { lat, lng, acc, ts: now };
+
+  if (speedKmh !== null && Number.isFinite(speedKmh)) {
+    // 輕量平滑，避免單次 GPS 抖動誤鎖
+    currentSpeedKmh = currentSpeedKmh > 0
+      ? currentSpeedKmh * 0.45 + speedKmh * 0.55
+      : speedKmh;
+
+    const sNow = serverNow();
+    if (currentSpeedKmh >= DRIVE_LOCK_KMH) {
+      driveLockUntil = Math.max(driveLockUntil, sNow + DRIVE_HOLD_MS);
+    } else if (currentSpeedKmh <= DRIVE_UNLOCK_KMH && sNow >= driveLockUntil) {
+      driveLockUntil = 0;
+    }
+  }
+
+  return { accept: true };
+}
+
+function registerStrike(reason) {
+  strikes += 1;
+  const st = deps?.getState?.();
+  if (st) st.cheatFlags = (st.cheatFlags || 0) + 1;
+
+  const sNow = serverNow();
+  cheatLockUntil = Math.max(cheatLockUntil, sNow + CHEAT_LOCK_MS);
+  deps?.showToast?.(`⛔ 防作弊警告 (${strikes}/${MAX_STRIKES})：${reason}`, 2800);
+  deps?.onStrike?.(strikes, reason);
+
+  if (strikes >= MAX_STRIKES) {
+    deps?.onKick?.(`防作弊系統已將你移出戰場：${reason}（累計 ${strikes} 次違規）`);
+  }
 }
 
 export function getActionLock(now = serverNow()) {
   if (now < cheatLockUntil) {
-    const remSec = Math.max(1, Math.ceil((cheatLockUntil - now) / 1000));
+    const rem = Math.max(1, Math.ceil((cheatLockUntil - now) / 1000));
     return {
       locked: true,
       type: "cheat",
-      remSec,
-      banner: `⛔ 防作弊警告 (${sessionStrikes}/${MAX_STRIKES}) · 鎖槍中 ${remSec}s`,
-      toast: `⛔ 異常警告鎖槍中（剩 ${remSec}s）`,
+      banner: `⛔ 異常定位暫時鎖定作戰（剩 ${rem}s）`,
+      toast: `⛔ 異常定位鎖定中（剩 ${rem}s）`,
     };
   }
-  if (isDriving) {
-    const spd = Math.max(DRIVE_LOCK_KMH, Math.round(lastSpeedKmh));
+  if (now < driveLockUntil || currentSpeedKmh >= DRIVE_LOCK_KMH) {
     return {
       locked: true,
       type: "drive",
-      remSec: 0,
-      banner: `🚗 行車模式 (${spd} km/h ≥ 60) · 已鎖定開火/投擲/撿包（不計違規）`,
-      toast: `🚗 時速 ≥ ${DRIVE_LOCK_KMH} km/h 行車模式中，已暫時鎖定`,
+      banner: `🚗 行車安全模式 (${Math.round(currentSpeedKmh)} km/h ≥ ${DRIVE_LOCK_KMH}) · 已鎖定開火與拾取`,
+      toast: `🚗 行車模式 (${Math.round(currentSpeedKmh)} km/h) 禁止作戰`,
     };
   }
-  return { locked: false, type: null, remSec: 0, banner: "", toast: "" };
+  return { locked: false, type: "", banner: "", toast: "" };
 }
 
-export function validateIncomingHit(hit, state, weapons) {
-  if (!hit || typeof hit !== "object") { droppedHits++; return false; }
-  if (hit.isSelf) return true; // 本機火箭自傷
-  if (!hit.from || hit.from === state.uid) { droppedHits++; return false; }
-  if (hit.weaponName === "__KILL_CONFIRM__") return true;
-
-  const dmg = Number(hit.dmg || 0);
-  const maxDmg = hit.weaponName === "火箭彈" ? MAX_ROCKET_HIT_DMG : MAX_SINGLE_HIT_DMG;
-  if (!(dmg > 0) || dmg > maxDmg) { droppedHits++; return false; }
-
-  // 射程合理性驗算（僅在本地有該敵人座標時檢查，加上雙方 GPS 誤差與寬容值）
-  const enemy = state.enemies.get(hit.from);
-  if (enemy && hit.weaponName !== "火箭彈") {
-    const w = weapons.find((x) => x.name === hit.weaponName);
-    if (w) {
-      const dist = deps.distMeters(state.lat, state.lng, enemy.lat, enemy.lng);
-      const maxAllowed = w.range + RANGE_TOLERANCE_M
-        + Math.min(state.accuracy || 20, 60)
-        + Math.min(enemy.accuracy || 20, 60);
-      if (dist > maxAllowed) { droppedHits++; return false; }
-    }
+export function validateIncomingHit(hit, state, weapons = []) {
+  if (!hit || typeof hit !== "object") {
+    droppedHits++;
+    return false;
   }
 
-  // 每秒累積 DPS 上限（滑動 1 秒視窗）
   const now = serverNow();
-  const list = (incomingHistory.get(hit.from) || []).filter((r) => now - r.ts <= 1000);
-  const sum = list.reduce((acc, r) => acc + r.dmg, 0);
-  if (sum + dmg > MAX_DPS_PER_SEC) { droppedHits++; return false; }
-  list.push({ ts: now, dmg });
-  incomingHistory.set(hit.from, list);
+  const wName = String(hit.weaponName || "");
+  const dmg = Number(hit.dmg ?? 0);
+  const ts = Number(hit.ts || 0);
 
+  // 時間戳記過期或過超前檢查（容忍 12 秒時鐘誤差）
+  if (ts > 0 && (now - ts > HIT_FRESH_MS || ts - now > 12000)) {
+    droppedHits++;
+    return false;
+  }
+
+  // 1) 系統結算封包：擊殺確認 / 隊友遊戲幣平分
+  if (wName === "__KILL_CONFIRM__") {
+    if (!hit.from || hit.from === state?.uid) { droppedHits++; return false; }
+    return true;
+  }
+  if (wName === "__PARTY_COIN__") {
+    if (!hit.from || dmg < 0 || dmg > 60) { droppedHits++; return false; }
+    return true;
+  }
+
+  // 2) v8.6 組隊共鬥副本封包（僅允許同小隊成員互傳）
+  if (COOP_EVENTS.has(wName)) {
+    if (!hit.from || hit.from === state?.uid) { droppedHits++; return false; }
+    const sameParty = Boolean(state?.partyKey && hit.partyKey && hit.partyKey === state.partyKey);
+    if (!sameParty) {
+      droppedHits++;
+      return false;
+    }
+    if (wName === "__MOB_HIT__") {
+      if (!Number.isFinite(dmg) || dmg <= 0 || dmg > 350) { droppedHits++; return false; }
+      return true;
+    }
+    if (wName === "__MOB_ATK__") {
+      if (!Number.isFinite(dmg) || dmg <= 0 || dmg > 180) { droppedHits++; return false; }
+      return true;
+    }
+    // __DG_JOIN__ / __DG_LEAVE__ / __DG_STATE__ / __MOB_STUN__
+    if (!Number.isFinite(dmg) || dmg < 0 || dmg > 10) { droppedHits++; return false; }
+    return true;
+  }
+
+  // 3) 一般 PvP 槍枝與火箭傷害封包
+  if (!Number.isFinite(dmg) || dmg <= 0 || dmg > 350) {
+    droppedHits++;
+    return false;
+  }
+  const validWeapon = wName === "火箭彈" || weapons.some((w) => w.name === wName);
+  if (!validWeapon) {
+    droppedHits++;
+    return false;
+  }
   return true;
 }
 
 export function getAntiCheatStats() {
   return {
-    speedKmh: Math.round(lastSpeedKmh),
-    isDriving,
-    strikes: sessionStrikes,
+    speedKmh: Math.round(currentSpeedKmh),
+    isDriving: currentSpeedKmh >= DRIVE_LOCK_KMH || serverNow() < driveLockUntil,
+    strikes,
     maxStrikes: MAX_STRIKES,
     droppedHits,
     timeCalibrated,
-    offsetSec: Math.round(timeOffsetMs / 1000),
-    lastStrikeReason,
+    offsetSec: (timeOffsetMs / 1000).toFixed(1),
   };
 }
