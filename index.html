@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v8.6 3D</title>
+  <meta name="description" content="GLOBAL AR HUNT 是一款免下載的 HTML5 實境定位（GPS + AR）多人戰術網頁遊戲，支援 6 人小隊免傷協作、五色公園共鬥副本、300 公尺動態雷達與雙幣戰術商店。" />
+  <title>GLOBAL AR HUNT v8.6.1 3D | 全球實境戰術獵殺</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=8.6.1" />
+  <link rel="stylesheet" href="style.css?v=8.6.2" />
   <!--
     未來通過 Google AdSense H5 Games Ads 審核後，解除下方註解並填入你的 ca-pub ID，
     再將 ads.js 的 USE_GOOGLE_H5_ADS 改為 true 即可啟用真實廣告：
@@ -15,52 +16,96 @@
 </head>
 <body>
   <main id="login-screen" class="screen active">
-    <div class="login-card">
-      <div id="server-pill" class="server-pill">
-        <span class="dot"></span>
-        <span id="server-pill-text">GLOBAL SERVER v8.6 3D · CONNECTING</span>
+    <div class="login-stack">
+      <div class="login-card">
+        <div id="server-pill" class="server-pill">
+          <span class="dot"></span>
+          <span id="server-pill-text">GLOBAL SERVER v8.6.1 3D · CONNECTING</span>
+        </div>
+
+        <div class="logo-badge" aria-hidden="true">◎</div>
+        <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.6.1 3D</span></h1>
+        <p class="brand-sub">全球實境戰術獵殺</p>
+        <p class="brand-meta">組隊共鬥副本 · 五色地區輪替 · 防作弊保護 · 雙幣商店</p>
+
+        <div id="mock-box" class="mock-box checking">
+          <div class="mock-info">
+            <div id="mock-title" class="mock-title">🛡️ 反假造定位檢測：偵測中…</div>
+            <div id="mock-sub" class="mock-sub">正在驗證裝置真實 GPS 訊號（最慢 4 秒完成）</div>
+          </div>
+          <button id="btn-recheck-gps" type="button" class="btn-mini">重新檢測</button>
+        </div>
+
+        <div id="boot-error-box" class="boot-error hidden"></div>
+
+        <label class="field-label" for="input-codename">輸入作戰代號 (CODENAME)</label>
+        <input id="input-codename" class="text-input" type="text" maxlength="14" placeholder="例如：獵鷹-01" autocomplete="off" />
+
+        <!-- 選填組隊區塊（留空為單人出擊） -->
+        <div class="party-box">
+          <div class="party-box-head">
+            <span class="field-label ally-text">👥 組隊入隊（選填 · 留空單人）</span>
+            <span class="party-cap">上限 6 人</span>
+          </div>
+          <div class="party-grid">
+            <input id="input-party-code" class="text-input compact-input" type="text" maxlength="12" placeholder="隊號（例：A01）" autocomplete="off" />
+            <input id="input-party-pass" class="text-input compact-input" type="text" maxlength="16" placeholder="隊伍密碼" autocomplete="off" />
+          </div>
+          <div class="party-hint">同隊號＋同密碼即入隊；<b>遊戲途中不可加入或換隊</b>（可退隊並享 30 秒保護）。</div>
+        </div>
+
+        <button id="btn-guest-login" type="button" class="btn-primary" disabled>快速部署至全球戰場（遊客登入）</button>
+        <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
+
+        <ul class="rule-list">
+          <li><b>組隊共鬥副本：</b>同隊隊友於 <b>80m 內</b>可隨時加入共鬥；倒地可觀戰或復活，全隊覆滅進入 <b>5 秒搶救</b>（失敗冷卻 15m／地獄 30m）。</li>
+          <li><b>五色公園副本（每 6 小時輪替）：</b>防衛分<b>普通／困難</b>（冷卻 2h，🔑鑰匙跳過）；攻堅分<b>普通／困難／地獄</b>（地獄冷卻 4h，🗝️地獄鑰匙跳過）。</li>
+          <li><b>組隊與配色：</b>全球同圖最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠／副本怪黑</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃）。</li>
+          <li><b>安全與補給：</b>時速 <b>≥ 60 km/h</b> 行車鎖槍；抗彈板與恢復針劑冷卻 <b>8 秒</b>，腎上腺素同時限 1 種（30s 生效 / 15s 冷卻）。</li>
+        </ul>
       </div>
 
-      <div class="logo-badge" aria-hidden="true">◎</div>
-      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.6 3D</span></h1>
-      <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">組隊共鬥副本 · 五色地區輪替 · 防作弊保護 · 雙幣商店</p>
+      <!-- 遊戲完整圖鑑與戰術介紹（供新手閱讀與搜尋引擎索引） -->
+      <article class="landing-guide" aria-label="遊戲介紹與戰術指南">
+        <h2>📖 遊戲簡介與戰術指南</h2>
+        <p><strong>GLOBAL AR HUNT</strong> 是一款結合真實 GPS 地理位置與手機擴增實境（AR）視野的多人即時戰術網頁遊戲。玩家無需下載安裝額外應用程式，開啟瀏覽器即可將真實街道、廣場與社區公園化為即時戰場與合作據點。</p>
 
-      <div id="mock-box" class="mock-box checking">
-        <div class="mock-info">
-          <div id="mock-title" class="mock-title">🛡️ 反假造定位檢測：偵測中…</div>
-          <div id="mock-sub" class="mock-sub">正在驗證裝置真實 GPS 訊號（最慢 4 秒完成）</div>
+        <h3>一、五大槍械與戰術裝備圖鑑</h3>
+        <div class="guide-grid">
+          <div class="guide-item">
+            <b>🔫 五類主副武器</b>
+            <span>包含<strong>手槍</strong>（100m 單發、舉盾專用）、<strong>衝鋒槍</strong>（200m 高射速連發）、<strong>步槍</strong>（400m 附 2 倍鏡）、<strong>輕機槍</strong>（300m 50 發大彈匣）與<strong>狙擊槍</strong>（800m 附 4x/8x 狙擊鏡）。</span>
+          </div>
+          <div class="guide-item">
+            <b>🛡️ 防爆盾與投擲物</b>
+            <span>長壓防爆盾可吸收最多 300 點正面傷害（破甲後 2 分鐘自動重置）；搭配<strong>閃光彈</strong>（25m 致盲與斷招）與<strong>煙霧彈</strong>（14 秒視野遮蔽）進行戰術推進。</span>
+          </div>
+          <div class="guide-item">
+            <b>🚀 滾輪測距火箭筒</b>
+            <span>透過右側滾輪自由設定 0～300 公尺引爆距離，造成半徑 15 公尺範圍爆破傷害（隊友完全免傷，近距離施放須留意自身安全）。</span>
+          </div>
+          <div class="guide-item">
+            <b>🎒 隨身補給與腎上腺素</b>
+            <span>可隨身攜帶抗彈板、恢復針劑與 A／B／C 三型腎上腺素，分別強化目標鎖定框、換彈速度與射擊精準度。</span>
+          </div>
         </div>
-        <button id="btn-recheck-gps" type="button" class="btn-mini">重新檢測</button>
-      </div>
 
-      <div id="boot-error-box" class="boot-error hidden"></div>
+        <h3>二、五色公園副本與小隊共鬥機制</h3>
+        <p>系統自動掃描周邊真實公園與休憩園區，每 6 小時進行全服輪替（00:00、06:00、12:00、18:00），刷出<strong>訊號塔防衛（普通／困難）</strong>與<strong>據點攻堅（普通／困難／地獄首領）</strong>五種顏色據點，並隨機空投高價值物資箱。</p>
+        <p>支援最多 <strong>6 人同隊協作</strong>：同小隊成員走近據點 80 公尺內即可免鑰匙加入共鬥，怪物血量隨參戰人數動態調整。戰敗倒地時可即時觀戰或使用復活卷／獎勵廣告重返戰場，兼顧挑戰性與團隊容錯率。</p>
 
-      <label class="field-label" for="input-codename">輸入作戰代號 (CODENAME)</label>
-      <input id="input-codename" class="text-input" type="text" maxlength="14" placeholder="例如：獵鷹-01" autocomplete="off" />
+        <h3>三、公平競技與戶外安全設計</h3>
+        <p>為保障玩家戶外移動安全，系統內建即時速度偵測，當移動時速達 <strong>60 km/h 以上</strong>時自動切換為行車安全模式並鎖定射擊；同時透過伺服器時間校正與定位異常過濾，維持全球戰場的公平與流暢體驗。</p>
+      </article>
 
-      <!-- 選填組隊區塊（留空為單人出擊） -->
-      <div class="party-box">
-        <div class="party-box-head">
-          <span class="field-label ally-text">👥 組隊入隊（選填 · 留空單人）</span>
-          <span class="party-cap">上限 6 人</span>
+      <footer class="landing-footer">
+        <div class="footer-links">
+          <a href="./privacy.html">隱私權政策</a>
+          <span>·</span>
+          <a href="./about.html">關於與聯絡我們</a>
         </div>
-        <div class="party-grid">
-          <input id="input-party-code" class="text-input compact-input" type="text" maxlength="12" placeholder="隊號（例：A01）" autocomplete="off" />
-          <input id="input-party-pass" class="text-input compact-input" type="text" maxlength="16" placeholder="隊伍密碼" autocomplete="off" />
-        </div>
-        <div class="party-hint">同隊號＋同密碼即入隊；<b>遊戲途中不可加入或換隊</b>（可退隊並享 30 秒保護）。</div>
-      </div>
-
-      <button id="btn-guest-login" type="button" class="btn-primary" disabled>快速部署至全球戰場（遊客登入）</button>
-      <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
-
-      <ul class="rule-list">
-        <li><b>組隊共鬥副本：</b>同隊隊友於 <b>80m 內</b>可隨時加入共鬥；倒地可觀戰或復活，全隊覆滅進入 <b>5 秒搶救</b>（失敗冷卻 15m／地獄 30m）。</li>
-        <li><b>五色公園副本（每 6 小時輪替）：</b>防衛分<b>普通／困難</b>（冷卻 2h，🔑鑰匙跳過）；攻堅分<b>普通／困難／地獄</b>（地獄冷卻 4h，🗝️地獄鑰匙跳過）。</li>
-        <li><b>組隊與配色：</b>全球同圖最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠／副本怪黑</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃）。</li>
-        <li><b>安全與補給：</b>時速 <b>≥ 60 km/h</b> 行車鎖槍；抗彈板與恢復針劑冷卻 <b>8 秒</b>，腎上腺素同時限 1 種（30s 生效 / 15s 冷卻）。</li>
-      </ul>
+        <div class="footer-copy">© 2026 GLOBAL AR HUNT · HTML5 GPS + AR Tactical Web Game</div>
+      </footer>
     </div>
   </main>
 
