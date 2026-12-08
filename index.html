@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GLOBAL AR HUNT v8.5 3D</title>
+  <title>GLOBAL AR HUNT v8.6 3D</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=8.5.6" />
+  <link rel="stylesheet" href="style.css?v=8.6" />
   <!--
     未來通過 Google AdSense H5 Games Ads 審核後，解除下方註解並填入你的 ca-pub ID，
     再將 ads.js 的 USE_GOOGLE_H5_ADS 改為 true 即可啟用真實廣告：
@@ -18,13 +18,13 @@
     <div class="login-card">
       <div id="server-pill" class="server-pill">
         <span class="dot"></span>
-        <span id="server-pill-text">GLOBAL SERVER v8.5 3D · CONNECTING</span>
+        <span id="server-pill-text">GLOBAL SERVER v8.6 3D · CONNECTING</span>
       </div>
 
       <div class="logo-badge" aria-hidden="true">◎</div>
-      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.5 3D</span></h1>
+      <h1 class="brand-title">GLOBAL AR HUNT<br /><span>v8.6 3D</span></h1>
       <p class="brand-sub">全球實境戰術獵殺</p>
-      <p class="brand-meta">五色地區副本 · 全球組隊 · 防作弊保護 · 雙幣商店</p>
+      <p class="brand-meta">組隊共鬥副本 · 五色地區輪替 · 防作弊保護 · 雙幣商店</p>
 
       <div id="mock-box" class="mock-box checking">
         <div class="mock-info">
@@ -56,9 +56,9 @@
       <button id="btn-google-login" type="button" class="btn-secondary" disabled>G 使用 Google 帳號同步戰績</button>
 
       <ul class="rule-list">
+        <li><b>組隊共鬥副本：</b>同隊隊友於 <b>80m 內</b>可隨時加入共鬥；倒地可觀戰或復活，全隊覆滅進入 <b>5 秒搶救</b>（失敗冷卻 15m／地獄 30m）。</li>
         <li><b>五色公園副本（每 6 小時輪替）：</b>防衛分<b>普通／困難</b>（冷卻 2h，🔑鑰匙跳過）；攻堅分<b>普通／困難／地獄</b>（地獄冷卻 4h，🗝️地獄鑰匙跳過）。</li>
         <li><b>組隊與配色：</b>全球同圖最多 <b>6 人</b>；<b>隊友藍／敵人紅／護盾綠／副本怪黑</b>。隊友槍枝與火箭免傷，閃光彈全場通用（黃）。</li>
-        <li><b>獎勵分配：</b>擊殺真人<b>+3 積分歸擊殺者</b>，30 遊戲幣依<b>在線隊員人數平分（四捨五入）</b>。</li>
         <li><b>安全與補給：</b>時速 <b>≥ 60 km/h</b> 行車鎖槍；抗彈板與恢復針劑冷卻 <b>8 秒</b>，腎上腺素同時限 1 種（30s 生效 / 15s 冷卻）。</li>
       </ul>
     </div>
@@ -88,6 +88,15 @@
       <button id="btn-dungeon-exit" type="button" class="dg-exit-btn">撤退</button>
     </div>
     <div id="boss-warn-banner" class="boss-warn-banner hidden">⚠️ Boss 蓄力大招！長壓舉盾減傷 80% 或丟閃光彈斷招！</div>
+
+    <!-- 副本倒地觀戰列（不遮擋 AR 視野，可隨時選擇復活） -->
+    <div id="dg-spectate-bar" class="dg-spectate-bar hidden">
+      <div id="dg-spec-text" class="dg-spec-text">👁️ 倒地觀戰中 · 隊友持續作戰（可隨時復活）</div>
+      <div class="dg-spec-actions">
+        <button id="btn-dg-spec-revive" type="button" class="btn-mini accent">🎟️ 復活卷 (0)</button>
+        <button id="btn-dg-spec-ad" type="button" class="btn-mini gold">📺 廣告復活 (3/3)</button>
+      </div>
+    </div>
 
     <div id="toast-box" class="toast-box"></div>
 
@@ -234,6 +243,7 @@
       </div>
     </footer>
 
+    <!-- PvP 陣亡重生倒數視窗 -->
     <div id="death-overlay" class="death-overlay hidden">
       <div class="death-card">
         <h2>💀 你已被擊倒</h2>
@@ -243,6 +253,22 @@
           <button id="btn-ad-revive" type="button" class="btn-gold">📺 看廣告復活（今日剩 3/3）</button>
         </div>
         <div class="death-note">廣告復活：50 HP · 防爆盾 100 · 復活強制 3 秒被動保護</div>
+      </div>
+    </div>
+
+    <!-- 副本全隊覆滅 5 秒搶救視窗 -->
+    <div id="dg-wipe-overlay" class="death-overlay dg-wipe-overlay hidden">
+      <div class="death-card dg-wipe-card">
+        <h2 id="dg-wipe-title">💀 全隊覆滅！</h2>
+        <p id="dg-wipe-sub">搶救倒數：<b id="dg-wipe-timer" class="wipe-sec">5</b> 秒</p>
+        <div class="death-actions">
+          <button id="btn-dg-wipe-revive" type="button" class="btn-primary">🎟️ 使用立即復活卷 (0)</button>
+          <button id="btn-dg-wipe-ad" type="button" class="btn-gold">📺 看廣告復活（今日剩 3/3）</button>
+          <button id="btn-dg-wipe-giveup" type="button" class="btn-secondary">🏳️ 放棄並撤出副本</button>
+        </div>
+        <div id="dg-wipe-note" class="death-note">
+          任一人點擊看廣告復活將暫停倒數；復活享 3 秒無敵保護，逾時無人復活則全隊撤出（失敗短冷卻 15m／地獄 30m）
+        </div>
       </div>
     </div>
 
@@ -269,7 +295,7 @@
   </section>
 
   <div id="modal-backdrop" class="modal-backdrop hidden">
-    <!-- 地區副本據點資訊與開啟彈窗（固定類型，不可自選） -->
+    <!-- 地區副本據點資訊與開啟彈窗（固定類型，支援同隊加入共鬥） -->
     <div id="modal-dungeon" class="modal hidden">
       <div class="modal-head">
         <h3 id="dg-modal-title">🌲 地區副本據點</h3>
@@ -293,12 +319,14 @@
           <span id="dg-key-hint" class="muted">可跳過 2 小時冷卻</span>
         </div>
 
+        <button id="btn-dg-join" type="button" class="btn-ally hidden">👥 加入隊友共鬥（免扣鑰匙）</button>
         <button id="btn-dg-start" type="button" class="btn-primary">開始挑戰副本</button>
         <button id="btn-dg-start-key" type="button" class="btn-gold hidden">🔑 消耗 1 把鑰匙立即開打</button>
 
         <div class="party-rule-foot">
-          <div>• 同一場地限 <b>1 隊</b> 挑戰；普／困通關冷卻 <b>2 小時</b>、地獄通關冷卻 <b>4 小時</b>（失敗不冷卻）</div>
-          <div>• 副本內啟用 <b>PvP 保護</b>（雙向免疫真人傷害且無法開啟保護裝置）；怪物陣亡不觸發 5 分鐘重生</div>
+          <div>• 同隊隊友於 <b>80m 內</b>可隨時加入共鬥（免重複扣鑰匙），怪物血量動態隨人數縮放</div>
+          <div>• 通關冷卻 <b>2h／地獄 4h</b>；全隊覆滅失敗冷卻 <b>15m／地獄 30m</b>（皆可用鑰匙跳過）</div>
+          <div>• 副本內 <b>PvP 保護</b>；倒地可觀戰或復活（享 3 秒無敵），全隊覆滅進入 5 秒搶救倒數</div>
         </div>
       </div>
     </div>
@@ -374,7 +402,7 @@
           <div class="shop-item">
             <div class="shop-item-info">
               <b>🎟️ 立即復活卷</b>（持有：<span id="shop-revives">0</span>）
-              <div class="muted">陣亡時免等 5 分鐘立即滿血重返戰場（附 3 秒被動保護）</div>
+              <div class="muted">陣亡時免等 5 分鐘立即滿血重返戰場（附 3 秒無敵保護）</div>
             </div>
             <button id="btn-buy-revive" type="button" class="btn-mini accent">100 分</button>
           </div>
@@ -475,6 +503,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="game.js?v=8.5.7"></script>
+  <script type="module" src="game.js?v=8.6"></script>
 </body>
 </html>
