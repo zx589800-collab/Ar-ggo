@@ -1,7 +1,7 @@
 // ==========================================================
 // GLOBAL AR HUNT v8.5 3D
 // 五色固定地區副本 (dungeon.js) + 像素敵人 (sprites.js) + 組隊 (party.js)
-// + 防作弊 (anticheat.js) + 雙幣商店 (shop.js) + 戰術地圖 (map.js)
+// + 防作弊 (anticheat.js) + 雙幣商店 (shop.js) + 戰術地圖 (map.js) + 獎勵廣告 (ads.js)
 // ==========================================================
 import {
   initTacMap, openTacMap, closeTacMap, isTacMapOpen, updateTacMap, showMapAlert, setDungeonMarkers,
@@ -9,10 +9,10 @@ import {
 
 import {
   STARTER_COINS, MEDKIT_COIN_REWARD, MEDKIT_COIN_DAILY_MAX, KILL_COIN_REWARD,
-  ADRENALINE_COOLDOWN_MS, createDefaultInv, createDefaultCd, normalizeInv,
+  AD_REVIVE_DAILY_MAX, ADRENALINE_COOLDOWN_MS, createDefaultInv, createDefaultCd, normalizeInv,
   ensureDailyReset, getActiveAdrenaline, claimStarterCoins, initShopUi,
   openShopModal, renderShopModal, renderSupplyStrip, updateSupplyAndBuffTimers,
-} from "./shop.js?v=8.5.3";
+} from "./shop.js?v=8.5.6";
 
 import {
   initAntiCheat, resetAntiCheatSession, grantGpsExemption, serverNow,
@@ -39,6 +39,7 @@ import {
 } from "./dungeon.js?v=8.5.5";
 
 import { drawPixelMob } from "./sprites.js?v=8.5";
+import { showRewardedReviveAd, cancelActiveAd, isAdPlaying } from "./ads.js?v=8.5.6";
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyC1QRkAQxLVimw_xJfeUcgqZRzXiN45xIg",
@@ -52,6 +53,7 @@ const FIREBASE_CONFIG = {
 const VERSION = "v8.5 3D";
 const RADAR_RANGE_M = 300;
 const RESPAWN_MS = 5 * 60 * 1000;
+const REVIVE_SHIELD_MS = 3000; // 復活後強制被動保護 3 秒
 const SHIELD_HIT_LOCK_MS = 3 * 60 * 1000;
 const SHIELD_KILL_LOCK_MS = 5 * 60 * 1000;
 const RIOT_MAX_HP = 300;
@@ -131,7 +133,7 @@ const state = {
   hp: 100, kills: 0, deaths: 0, points: 0, coins: 0, starterClaimed: false, cheatFlags: 0,
   inv: createDefaultInv(), itemCdUntil: createDefaultCd(), activeBuff: null, daily: null, supplyOpen: false,
   rockets: 0, revives: 0, floor: 1, deadUntil: 0,
-  shieldOn: false, shieldLockUntil: 0,
+  shieldOn: false, shieldLockUntil: 0, reviveShieldUntil: 0,
   riotActive: false, riotHp: RIOT_MAX_HP, riotBrokenUntil: 0, riotPointerId: null,
   prevWeaponIdx: 2, weaponIdx: 2, ammo: WEAPONS.map((w) => w.mag), reloadingUntil: 0,
   scopeIdx: 0, spreadDeg: WEAPONS[2].baseSpread, firing: false, firePointerId: null, lastFireMs: 0,
@@ -202,6 +204,65 @@ function showToast(text, duration = 2000) {
   el.textContent = text;
   box.appendChild(el);
   setTimeout(() => el.remove(), duration);
+}
+
+// ── 復活處理（復活卷 / 看廣告復活共用：皆強制 3 秒被動保護） ──
+function applyRevive(hpVal, riotHpVal = null, toastText = "") {
+  const now = serverNow();
+  state.deadUntil = 0;
+  state.hp = clamp(hpVal, 1, 100);
+  if (typeof riotHpVal === "number") {
+    state.riotHp = clamp(riotHpVal, 0, RIOT_MAX_HP);
+    state.riotBrokenUntil = 0;
+  }
+  state.firing = false;
+  state.rocketEquipped = false;
+  state.shieldOn = true;
+  state.reviveShieldUntil = now + REVIVE_SHIELD_MS;
+  playTone("hit");
+  updateWeaponStrip();
+  updateHudDom();
+  syncSelf(true);
+  if (toastText) showToast(toastText, 2400);
+}
+
+async function handleAdReviveClick() {
+  const now = serverNow();
+  if (!state.inGame || now >= state.deadUntil || isAdPlaying()) return;
+
+  const daily = ensureDailyReset(state);
+  const used = daily.adReviveCount || 0;
+  if (used >= AD_REVIVE_DAILY_MAX) {
+    showToast(`📺 今日廣告復活次數已用完 (${AD_REVIVE_DAILY_MAX}/${AD_REVIVE_DAILY_MAX})`, 1800);
+    updateHudDom();
+    return;
+  }
+
+  updateHudDom();
+  const res = await showRewardedReviveAd();
+  if (!state.inGame) return;
+
+  if (!res.completed) {
+    showToast(`📺 ${res.reason || "未看完廣告，取消復活"}`, 1800);
+    updateHudDom();
+    return;
+  }
+
+  // 若觀看期間已自然重生完畢，不扣當日廣告額度
+  if (serverNow() >= state.deadUntil) {
+    showToast("✅ 倒數已結束，已自動滿血重生（未扣除廣告次數）", 2000);
+    updateHudDom();
+    return;
+  }
+
+  const freshDaily = ensureDailyReset(state);
+  freshDaily.adReviveCount = (freshDaily.adReviveCount || 0) + 1;
+  const remain = Math.max(0, AD_REVIVE_DAILY_MAX - freshDaily.adReviveCount);
+  applyRevive(
+    50,
+    100,
+    `📺 廣告復活成功！50 HP · 防爆盾 100 · 強制保護 3 秒（今日剩 ${remain}/${AD_REVIVE_DAILY_MAX}）`
+  );
 }
 
 // ── 測試副本狀態快照與還原 ──
@@ -789,6 +850,7 @@ function applyIncomingHit(hit) {
     });
 
     state.shieldOn = false;
+    state.reviveShieldUntil = 0;
     state.shieldLockUntil = Math.max(state.shieldLockUntil, now + SHIELD_KILL_LOCK_MS);
     const splitMsg = allies.length > 0
       ? `🎯 擊殺確認！積分 +3 · 🪙 +${share} 幣（${teamCount}人平分）`
@@ -855,7 +917,7 @@ function applyIncomingHit(hit) {
         return;
       }
       state.deaths += 1; state.deadUntil = now + RESPAWN_MS;
-      state.shieldOn = false; state.rocketEquipped = false;
+      state.shieldOn = false; state.reviveShieldUntil = 0; state.rocketEquipped = false;
       if (state.activeBuff) { state.itemCdUntil[state.activeBuff.id] = now + ADRENALINE_COOLDOWN_MS; state.activeBuff = null; }
       releaseRiotShield(); closeTacMap();
       showToast(hit.isSelf ? "💀 你被自己的火箭炸倒了！" : `💀 你被 ${hit.fromName || "敵人"} 擊倒！`);
@@ -1079,6 +1141,7 @@ async function startDungeonRun(useKey = false) {
 
   state.inDungeon = true;
   state.shieldOn = false;
+  state.reviveShieldUntil = 0;
   state.rocketEquipped = false;
   state.dungeon = {
     site,
@@ -1557,7 +1620,7 @@ function tryFireShot() {
   updateHudDom();
 }
 
-// ── 8. 護盾控制（副本內禁止開啟被動保護裝置） ──
+// ── 8. 護盾控制（副本內禁止開啟被動保護裝置；復活 3 秒強制保護期間不可提前關閉） ──
 function holdRiotShield(pointerId) {
   const now = serverNow();
   if (now < state.deadUntil) return;
@@ -1576,6 +1639,10 @@ function releaseRiotShield() {
 function toggleProtectionShield() {
   const now = serverNow();
   if (now < state.deadUntil) return;
+  if (now < state.reviveShieldUntil) {
+    showToast(`🛡️ 復活強制保護中（剩 ${Math.max(1, Math.ceil((state.reviveShieldUntil - now) / 1000))}s）`, 1000);
+    return;
+  }
   if (state.inDungeon) {
     showToast("🛡️ 副本進行中無法開啟保護裝置", 1200);
     return;
@@ -1798,6 +1865,17 @@ function mainLoop(ts) {
   if (state.smokeCount === 0 && state.smokeRespawnAt && now >= state.smokeRespawnAt) { state.smokeCount = GRENADE_MAX; state.smokeRespawnAt = 0; showToast("💨 煙霧彈已補充"); }
   if (state.riotBrokenUntil && now >= state.riotBrokenUntil) { state.riotBrokenUntil = 0; state.riotHp = RIOT_MAX_HP; showToast("🛡️ 防爆盾已重置完成 (300/300)"); }
   if (state.deadUntil && now >= state.deadUntil) { state.deadUntil = 0; state.hp = 100; syncSelf(true); }
+
+  // 復活 3 秒強制被動保護到期自動解除
+  if (state.reviveShieldUntil && now >= state.reviveShieldUntil) {
+    state.reviveShieldUntil = 0;
+    if (state.shieldOn) {
+      state.shieldOn = false;
+      showToast("🛡️ 復活保護 3 秒結束，已自動解除", 1200);
+      updateHudDom();
+      syncSelf(true);
+    }
+  }
 
   stepAirdropSpawner(state.lat, state.lng, state.inDungeon, now);
   stepDungeonAi(now, dt);
@@ -2076,6 +2154,22 @@ function updateWeaponStrip() {
     wrap.appendChild(btn);
   });
 }
+function updateAdReviveBtn() {
+  const adBtn = $("btn-ad-revive");
+  if (!adBtn) return;
+  const daily = ensureDailyReset(state);
+  const left = Math.max(0, AD_REVIVE_DAILY_MAX - (daily.adReviveCount || 0));
+  if (isAdPlaying()) {
+    adBtn.disabled = true;
+    adBtn.textContent = "📺 廣告播放中…";
+  } else if (left <= 0) {
+    adBtn.disabled = true;
+    adBtn.textContent = `📺 今日廣告復活已用完 (0/${AD_REVIVE_DAILY_MAX})`;
+  } else {
+    adBtn.disabled = false;
+    adBtn.textContent = `📺 看廣告復活（今日剩 ${left}/${AD_REVIVE_DAILY_MAX}）`;
+  }
+}
 function updateHudDom() {
   const now = serverNow();
   if ($("player-name")) $("player-name").textContent = state.codename;
@@ -2102,7 +2196,12 @@ function updateHudDom() {
   // 副本中隱藏綠色保護橫幅，避免與 5 色副本橫幅重疊
   $("shield-banner")?.classList.toggle("hidden", !state.shieldOn || state.inDungeon);
   if ($("shield-banner")) {
-    $("shield-banner").textContent = "🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭";
+    if (now < state.reviveShieldUntil) {
+      const rem = Math.max(1, Math.ceil((state.reviveShieldUntil - now) / 1000));
+      $("shield-banner").textContent = `🛡️ 復活強制保護中（剩 ${rem}s）· 結束後自動解除`;
+    } else {
+      $("shield-banner").textContent = "🛡️ 保護裝置啟動中 · 已鎖定開火 / 煙霧 / 閃光 / 火箭";
+    }
   }
   $("btn-riot")?.classList.toggle("active", state.riotActive);
   $("btn-fire")?.classList.toggle("locked", state.shieldOn || ac.locked);
@@ -2115,6 +2214,7 @@ function updateHudDom() {
     rkBtn.textContent = state.rocketEquipped ? `🚀 裝備中 ${state.rockets}` : `🚀 火箭 ${state.rockets}`;
   }
   if ($("btn-use-revive")) $("btn-use-revive").textContent = `🎟️ 使用立即復活卷 (${state.revives})`;
+  updateAdReviveBtn();
   updatePartyHud(state, ACTIVE_WINDOW_MS, now);
 }
 function updateLiveTimers(now) {
@@ -2138,6 +2238,11 @@ function updateLiveTimers(now) {
     } else dgBar.className = "dungeon-banner hidden";
   }
 
+  if (state.shieldOn && !state.inDungeon && now < state.reviveShieldUntil && $("shield-banner")) {
+    const rem = Math.max(1, Math.ceil((state.reviveShieldUntil - now) / 1000));
+    $("shield-banner").textContent = `🛡️ 復活強制保護中（剩 ${rem}s）· 結束後自動解除`;
+  }
+
   const ac = getActionLock(now);
   const acBar = $("ac-banner");
   if (acBar) {
@@ -2155,7 +2260,11 @@ function updateLiveTimers(now) {
   if ($("btn-smoke")) $("btn-smoke").textContent = state.smokeCount > 0 ? `💨 煙霧 ${state.smokeCount}` : `💨 ${fmtMMSS(state.smokeRespawnAt - now)}`;
   const shBtn = $("btn-shield");
   if (shBtn) {
-    if (state.inDungeon) { shBtn.textContent = "🛡️ 副本中"; shBtn.classList.remove("active"); shBtn.classList.add("locked"); }
+    if (now < state.reviveShieldUntil) {
+      const rem = Math.max(1, Math.ceil((state.reviveShieldUntil - now) / 1000));
+      shBtn.textContent = `🛡️ 復活 ${rem}s`;
+      shBtn.classList.add("active", "locked");
+    } else if (state.inDungeon) { shBtn.textContent = "🛡️ 副本中"; shBtn.classList.remove("active"); shBtn.classList.add("locked"); }
     else if (state.shieldOn) { shBtn.textContent = "🛡️ 護盾 開"; shBtn.classList.add("active"); shBtn.classList.remove("locked"); }
     else if (now < state.shieldLockUntil) { shBtn.textContent = `🔒 ${fmtMMSS(state.shieldLockUntil - now)}`; shBtn.classList.remove("active"); shBtn.classList.add("locked"); }
     else { shBtn.textContent = "🛡️ 護盾 關"; shBtn.classList.remove("active", "locked"); }
@@ -2179,7 +2288,10 @@ function updateLiveTimers(now) {
   if (deathOv) {
     const dead = now < state.deadUntil;
     deathOv.classList.toggle("hidden", !dead);
-    if (dead && $("death-timer")) $("death-timer").textContent = fmtMMSS(state.deadUntil - now);
+    if (dead) {
+      if ($("death-timer")) $("death-timer").textContent = fmtMMSS(state.deadUntil - now);
+      updateAdReviveBtn();
+    }
   }
   updateSupplyAndBuffTimers(state, now);
 }
@@ -2322,7 +2434,7 @@ async function enterBattle(useGoogle) {
     Object.assign(state, {
       kills: 0, deaths: 0, points: 0, coins: 0, starterClaimed: false, cheatFlags: 0,
       inv: createDefaultInv(), itemCdUntil: createDefaultCd(), activeBuff: null, daily: null, supplyOpen: false,
-      rockets: 0, revives: 0, shieldLockUntil: 0, riotBrokenUntil: 0, riotHp: RIOT_MAX_HP, deadUntil: 0, hp: 100,
+      rockets: 0, revives: 0, shieldLockUntil: 0, reviveShieldUntil: 0, riotBrokenUntil: 0, riotHp: RIOT_MAX_HP, deadUntil: 0, hp: 100,
     });
 
     let tookOver = false, cloudClaimed = false;
@@ -2379,6 +2491,7 @@ async function logoutGame(kicked = false, reason = "") {
     showToast(`🔒 保護裝置鎖定中，無法登出（剩 ${fmtMMSS(state.shieldLockUntil - now)}）`, 1800);
     return;
   }
+  cancelActiveAd();
   if (state.inDungeon && state.dungeon) {
     if (state.dungeon.isTest && state.dungeon.testSnapshot) {
       restoreTestSnapshot(state.dungeon.testSnapshot);
@@ -2405,6 +2518,7 @@ async function logoutGame(kicked = false, reason = "") {
   const video = $("cam-video");
   if (video?.srcObject) { video.srcObject.getTracks().forEach((tr) => tr.stop()); video.srcObject = null; }
   state.inGame = false; state.firing = false; state.riotActive = false; state.rocketEquipped = false;
+  state.shieldOn = false; state.reviveShieldUntil = 0;
   state.activeBuff = null; state.partyCode = ""; state.partyPass = ""; state.partyKey = "";
   state.enemies.clear();
   closeModals();
@@ -2541,9 +2655,11 @@ function bindUiEvents() {
   });
   on("btn-use-revive", "click", () => {
     if (state.revives <= 0) { showToast("沒有復活卷"); return; }
-    state.revives -= 1; state.deadUntil = 0; state.hp = 100;
-    updateHudDom(); syncSelf(true); showToast("🎟️ 已立即復活！");
+    state.revives -= 1;
+    applyRevive(100, null, "🎟️ 已使用立即復活卷！滿血復活 · 強制保護 3 秒");
   });
+  on("btn-ad-revive", "click", handleAdReviveClick);
+
   on("chk-targets", "change", (e) => { state.targetsEnabled = e.target.checked; if (state.targetsEnabled) spawnTestTargets(); });
   on("chk-ai", "change", (e) => toggleAiMagnet(e.target.checked));
   on("rng-compass", "input", (e) => {
