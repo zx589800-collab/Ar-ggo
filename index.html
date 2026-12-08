@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>GLOBAL AR HUNT v8.6 3D</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=8.6" />
+  <link rel="stylesheet" href="style.css?v=8.6.1" />
   <!--
     未來通過 Google AdSense H5 Games Ads 審核後，解除下方註解並填入你的 ca-pub ID，
     再將 ads.js 的 USE_GOOGLE_H5_ADS 改為 true 即可啟用真實廣告：
@@ -49,7 +49,7 @@
           <input id="input-party-code" class="text-input compact-input" type="text" maxlength="12" placeholder="隊號（例：A01）" autocomplete="off" />
           <input id="input-party-pass" class="text-input compact-input" type="text" maxlength="16" placeholder="隊伍密碼" autocomplete="off" />
         </div>
-        <div class="party-hint">同隊號＋同密碼即入隊；<b>遊戲途中不可加入或換隊</b>（須登出重進）。</div>
+        <div class="party-hint">同隊號＋同密碼即入隊；<b>遊戲途中不可加入或換隊</b>（可退隊並享 30 秒保護）。</div>
       </div>
 
       <button id="btn-guest-login" type="button" class="btn-primary" disabled>快速部署至全球戰場（遊客登入）</button>
@@ -171,6 +171,9 @@
               <div class="hp-track"><div id="hp-fill" class="hp-fill"></div></div>
             </div>
           </div>
+
+          <!-- 左側小隊即時名冊（組隊時顯示，隊長永遠在最上方） -->
+          <div id="hud-party-roster" class="hud-party-roster hidden"></div>
         </div>
 
         <div class="top-right-col">
@@ -190,7 +193,7 @@
               <span id="hud-floor">1F</span>
               <button id="btn-floor-up" type="button">+</button>
             </div>
-            <button id="btn-party" type="button" class="icon-btn party-icon-btn" title="隊伍狀態">
+            <button id="btn-party" type="button" class="icon-btn party-icon-btn" title="小隊管理">
               👥<span id="party-badge" class="party-badge hidden">1</span>
             </button>
             <button id="btn-map" type="button" class="icon-btn" title="戰術地圖">🗺️</button>
@@ -331,10 +334,10 @@
       </div>
     </div>
 
-    <!-- 唯讀隊伍清單彈窗 -->
+    <!-- 小隊管理彈窗（支援隊長交接與退出組隊） -->
     <div id="modal-party" class="modal hidden">
       <div class="modal-head">
-        <h3>👥 小隊狀態（唯讀）</h3>
+        <h3>👥 小隊管理</h3>
         <button type="button" class="modal-close" data-close="1">✕</button>
       </div>
       <div class="modal-body">
@@ -345,11 +348,13 @@
           </div>
           <button id="btn-copy-party" type="button" class="btn-mini ally hidden">📋 複製邀請</button>
         </div>
-        <div class="muted center-note">遊戲途中不可加入或換隊；若要變更小隊請至「⚙️ 設定」登出重進。</div>
+        <div class="muted center-note">隊長永遠置頂，並可於隊員右側「👑 交接隊長」；若要重新入隊或換隊請登出重進。</div>
         <div id="party-member-list" class="party-member-list"></div>
+        <button id="btn-leave-party" type="button" class="btn-danger hidden">🚪 退出組隊（強制保護 30 秒）</button>
         <div class="party-rule-foot">
           <div>• 隊友槍枝與火箭傷害<b>免傷</b>，閃光彈仍會致盲</div>
           <div>• 擊殺真人 <b>+3 積分歸擊殺者</b>，遊戲幣依在線隊員人數<b>平分（四捨五入）</b></div>
+          <div>• 退出組隊後將<b>強制開啟被動保護 30 秒</b>（期間不可提前關閉，30 秒後自動解除）</div>
         </div>
       </div>
     </div>
@@ -503,6 +508,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="game.js?v=8.6"></script>
+  <script type="module" src="game.js?v=8.6.1"></script>
 </body>
 </html>
