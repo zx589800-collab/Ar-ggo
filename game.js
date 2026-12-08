@@ -54,6 +54,7 @@ const VERSION = "v8.5 3D";
 const RADAR_RANGE_M = 300;
 const RESPAWN_MS = 5 * 60 * 1000;
 const REVIVE_SHIELD_MS = 3000; // 復活後強制被動保護 3 秒
+const DUNGEON_OOB_MS = 10 * 1000; // 超出副本作戰圈 10 秒未返回自動撤退
 const SHIELD_HIT_LOCK_MS = 3 * 60 * 1000;
 const SHIELD_KILL_LOCK_MS = 5 * 60 * 1000;
 const RIOT_MAX_HP = 300;
@@ -127,7 +128,7 @@ const state = {
   partyCode: "", partyPass: "", partyKey: "",
   // 副本狀態
   inDungeon: false,
-  dungeon: null,        // { site, isTest, testSnapshot, variant, modeId, difficulty, wave, maxWaves, teamCount, consumedKey, prevCooldownUntil, lootReady, dropsEarned }
+  dungeon: null,        // { site, isTest, testSnapshot, variant, modeId, difficulty, wave, maxWaves, teamCount, consumedKey, prevCooldownUntil, lootReady, dropsEarned, oobUntil }
   dungeonEnemies: [],   // 像素敵人陣列
   selectedSiteId: null, // 彈窗目前選中的據點 ID
   hp: 100, kills: 0, deaths: 0, points: 0, coins: 0, starterClaimed: false, cheatFlags: 0,
@@ -1157,6 +1158,7 @@ async function startDungeonRun(useKey = false) {
     prevCooldownUntil: isTest ? 0 : claim.prevCooldownUntil,
     lootReady: false,
     dropsEarned: 0,
+    oobUntil: 0,
   };
   state.dungeonEnemies = buildWaveMobs(modeId, difficulty, 1, site.lat, site.lng, teamCount, state.floor, startNow);
 
@@ -1264,6 +1266,26 @@ function openAirdropChest() {
 function stepDungeonAi(now, dt) {
   if (!state.inDungeon || !state.dungeon) return;
   const dg = state.dungeon;
+
+  // 玩家作戰圈檢查（公園／測試 80m、空投 110m；超出 10 秒自動撤退）
+  const maxRadius = dg.site?.isAirdrop ? AIRDROP_TRIGGER_M : SITE_TRIGGER_M;
+  const playerSiteDist = distMeters(state.lat, state.lng, dg.site.lat, dg.site.lng);
+  if (playerSiteDist > maxRadius) {
+    if (!dg.oobUntil) {
+      dg.oobUntil = now + DUNGEON_OOB_MS;
+      showToast(`⚠️ 超出副本範圍 (${Math.round(playerSiteDist)}m/${maxRadius}m)！請於 10 秒內返回`, 2200);
+    } else if (now >= dg.oobUntil) {
+      const msg = dg.isTest
+        ? "⚠️ 超出測試副本範圍逾時，已自動撤退並還原血量、護盾與道具"
+        : `⚠️ 超出副本範圍（>${maxRadius}m）逾時，已自動撤退（不進入冷卻）`;
+      failDungeonRun(msg);
+      return;
+    }
+  } else if (dg.oobUntil) {
+    dg.oobUntil = 0;
+    showToast("✅ 已返回副本作戰範圍", 1400);
+  }
+
   let anyUltCharging = false;
 
   for (let i = state.dungeonEnemies.length - 1; i >= 0; i--) {
@@ -1792,6 +1814,26 @@ function drawRadar(now) {
   const nAng = toRad(-state.heading - 90);
   ctx.fillStyle = "#2ef2b8"; ctx.font = "bold 9px sans-serif"; ctx.textAlign = "center";
   ctx.fillText("N", cx + Math.cos(nAng) * (R - 9), cy + Math.sin(nAng) * (R - 9) + 3);
+
+  // 副本進行中：於小雷達繪製 80m / 110m 作戰範圍虛線圈
+  if (state.inDungeon && state.dungeon?.site) {
+    const s = state.dungeon.site;
+    const maxR = s.isAirdrop ? AIRDROP_TRIGGER_M : SITE_TRIGGER_M;
+    const d = distMeters(state.lat, state.lng, s.lat, s.lng);
+    const a = toRad(bearingDeg(state.lat, state.lng, s.lat, s.lng) - state.heading - 90);
+    const sx = cx + Math.cos(a) * ((d / RADAR_RANGE_M) * R);
+    const sy = cy + Math.sin(a) * ((d / RADAR_RANGE_M) * R);
+    const zoneR = (maxR / RADAR_RANGE_M) * R;
+    const isOob = Boolean(state.dungeon.oobUntil);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+    ctx.strokeStyle = isOob ? "rgba(255, 77, 94, 0.92)" : "rgba(251, 191, 36, 0.55)";
+    ctx.lineWidth = isOob ? 1.8 : 1.1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.arc(sx, sy, zoneR, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
   if (state.rocketEquipped) {
     const ry = cy - (clamp(state.rocketDist, 0, RADAR_RANGE_M) / RADAR_RANGE_M) * R;
     const blastR = Math.max(4, (ROCKET_BLAST_M / RADAR_RANGE_M) * R), danger = state.rocketDist <= ROCKET_BLAST_M;
@@ -2228,14 +2270,34 @@ function updateLiveTimers(now) {
       const dg = state.dungeon;
       const v = dg.variant;
       const vClass = dg.site?.isAirdrop ? "v-airdrop" : `v-${v.id}`;
-      const remTxt = dg.lootReady ? "靠近 5m 開箱" : `剩 ${state.dungeonEnemies.length} 怪`;
-      if ($("dg-banner-text")) {
-        const prefix = dg.isTest ? "🧪 測試·" : `${v.icon} `;
-        const suffix = dg.isTest ? "（無獎勵·全還原）" : "（PvP保護）";
-        $("dg-banner-text").textContent = `${prefix}${dg.site.name} [${v.shortTag}] · ${dg.wave}/${dg.maxWaves} 波 · ${remTxt}${suffix}`;
-      }
       dgBar.className = `dungeon-banner ${vClass}`;
-    } else dgBar.className = "dungeon-banner hidden";
+      if (dg.oobUntil && now < dg.oobUntil) {
+        const remSec = Math.max(1, Math.ceil((dg.oobUntil - now) / 1000));
+        const maxR = dg.site?.isAirdrop ? AIRDROP_TRIGGER_M : SITE_TRIGGER_M;
+        const curD = Math.round(distMeters(state.lat, state.lng, dg.site.lat, dg.site.lng));
+        if ($("dg-banner-text")) {
+          $("dg-banner-text").textContent = `⚠️ 超出副本範圍 (${curD}m)！請於 ${remSec}s 內返回 ${maxR}m 內`;
+        }
+        dgBar.style.background = "rgba(185, 28, 28, 0.95)";
+        dgBar.style.borderColor = "#fde047";
+        dgBar.style.color = "#ffffff";
+      } else {
+        const remTxt = dg.lootReady ? "靠近 5m 開箱" : `剩 ${state.dungeonEnemies.length} 怪`;
+        if ($("dg-banner-text")) {
+          const prefix = dg.isTest ? "🧪 測試·" : `${v.icon} `;
+          const suffix = dg.isTest ? "（無獎勵·全還原）" : "（PvP保護）";
+          $("dg-banner-text").textContent = `${prefix}${dg.site.name} [${v.shortTag}] · ${dg.wave}/${dg.maxWaves} 波 · ${remTxt}${suffix}`;
+        }
+        dgBar.style.background = "";
+        dgBar.style.borderColor = "";
+        dgBar.style.color = "";
+      }
+    } else {
+      dgBar.className = "dungeon-banner hidden";
+      dgBar.style.background = "";
+      dgBar.style.borderColor = "";
+      dgBar.style.color = "";
+    }
   }
 
   if (state.shieldOn && !state.inDungeon && now < state.reviveShieldUntil && $("shield-banner")) {
